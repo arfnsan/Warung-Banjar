@@ -95,7 +95,6 @@
                <li class="nav-item"><a class="nav-link" href="#chefs">Juru Masak</a></li>
                <li class="nav-item"><a class="nav-link" href="#testimonials">Ulasan</a></li>
                <li class="nav-item"><a class="nav-link" href="#reservation">Reservasi</a></li>
-               <li class="nav-item"><a class="nav-link" href="#contact-section">Kontak</a></li>
             </ul>
 
             <!-- Tombol pencarian, profil user & tombol pesan (1 baris) -->
@@ -109,7 +108,7 @@
                   <i class="fas fa-user me-1" aria-hidden="true"></i>Login
                </a>
 
-               <!-- Tampil jika sudah login (Avatar default + Nama + Dropdown Keluar) -->
+               <!-- Tampil jika sudah login (Avatar default + Nama + Dropdown) -->
                <div class="dropdown" id="accountMenu" hidden>
                   <button class="user-pill-btn dropdown-toggle" type="button" data-bs-toggle="dropdown"
                      aria-expanded="false">
@@ -119,6 +118,15 @@
                      <span id="accountName"></span>
                   </button>
                   <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 mt-2">
+                     <li id="adminMenuItem" hidden>
+                        <a class="dropdown-item fw-semibold text-primary d-flex align-items-center gap-2"
+                           href="admin.html">
+                           <i class="fas fa-user-shield" aria-hidden="true"></i>Panel Admin
+                        </a>
+                     </li>
+                     <li id="adminMenuDivider" hidden>
+                        <hr class="dropdown-divider">
+                     </li>
                      <li>
                         <button type="button" class="dropdown-item text-danger d-flex align-items-center gap-2"
                            id="logoutBtn">
@@ -128,11 +136,17 @@
                   </ul>
                </div>
 
+               <!-- Tombol cepat khusus Admin (sebelah tombol Pesan Sekarang) -->
+               <a href="admin.html" class="btn btn-sm btn-warning fw-semibold text-dark text-nowrap" id="navAdminBtn"
+                  hidden>
+                  <i class="fas fa-user-shield me-1" aria-hidden="true"></i>Panel Admin
+               </a>
+
                <a href="#menu" class="nav-link nav-cta">
                   <i class="fas fa-shopping-bag me-1"></i>Pesan Sekarang!
                </a>
-            </div>
 
+            </div>
          </div>
       </div>
    </nav>
@@ -1161,162 +1175,8 @@
 
 
    <!-- ============================================================
-       KONTAK KAMI
-       ============================================================ -->
-   <section id="contact-section">
-      <div class="container">
-
-         <!-- Judul section -->
-         <div class="text-center mb-5" data-aos="fade-up">
-            <span class="slbl">Hubungi Kami</span>
-            <h2 class="stitle">Kontak <span>Kami</span></h2>
-            <div class="sline"></div>
-            <p class="sdesc mx-auto" style="max-width:520px;">
-               Punya pertanyaan, saran, atau ingin mengadakan acara bersama Warban?
-               Kami siap membantu dan mendengar kebutuhan Anda.
-            </p>
-         </div>
-
-         <div class="row g-4 align-items-start">
-
-            <!-- Informasi kontak -->
-            <div class="col-lg-4" data-aos="fade-right">
-               <div class="ctdark">
-
-                  <h4>Mari Bicara</h4>
-
-                  <p class="ctsub">
-                     Silakan hubungi kami melalui informasi di bawah ini.
-                     Kami siap melayani Anda selama jam operasional.
-                  </p>
-
-                  <!-- Alamat -->
-                  <div class="ctitem">
-                     <div class="cticon">
-                        <i class="fas fa-map-marker-alt"></i>
-                     </div>
-                     <div class="ctinfo">
-                        <strong>Alamat</strong>
-                        <span>Kayu Tangi II,<br>Banjarmasin, Kalimantan Selatan</span>
-                     </div>
-                  </div>
-
-                  <!-- Telepon -->
-                  <div class="ctitem">
-                     <div class="cticon">
-                        <i class="fas fa-phone-alt"></i>
-                     </div>
-                     <div class="ctinfo">
-                        <strong>Telepon</strong>
-                        <span>+62 811-5000-957</span>
-                     </div>
-                  </div>
-
-                  <!-- Email -->
-                  <div class="ctitem">
-                     <div class="cticon">
-                        <i class="fas fa-envelope"></i>
-                     </div>
-                     <div class="ctinfo">
-                        <strong>Email</strong>
-                        <span>warban@gmail.com</span>
-                     </div>
-                  </div>
-
-                  <!-- Jam operasional -->
-                  <div class="ctitem">
-                     <div class="cticon">
-                        <i class="fas fa-clock"></i>
-                     </div>
-                     <div class="ctinfo">
-                        <strong>Jam Operasional</strong>
-                        <span>Senin - Jumat<br>09.00 - 22.00 WITA</span>
-                     </div>
-                  </div>
-
-                  <!-- Sosial media -->
-                  <div class="ctsocrow">
-                     <a href="#" aria-label="Facebook"><i class="fab fa-facebook-f"></i></a>
-                     <a href="#" aria-label="Instagram"><i class="fab fa-instagram"></i></a>
-                     <a href="#" aria-label="TikTok"><i class="fab fa-tiktok"></i></a>
-                     <a href="#" aria-label="YouTube"><i class="fab fa-youtube"></i></a>
-                  </div>
-
-               </div>
-            </div>
-
-            <!-- Form kontak -->
-            <div class="col-lg-8" data-aos="fade-left">
-               <div class="fcard">
-                  <form id="contactForm" onsubmit="event.preventDefault(); document.getElementById('ctcBtn')?.click();">
-                     <div class="row g-3">
-
-                        <!-- Nama -->
-                        <div class="col-sm-6">
-                           <label class="flbl" for="ctcName">Nama Anda *</label>
-                           <input id="ctcName" type="text" class="fctrl" placeholder="Masukkan nama lengkap" required>
-                        </div>
-
-                        <!-- Email -->
-                        <div class="col-sm-6">
-                           <label class="flbl" for="ctcEmail">Alamat Email *</label>
-                           <input id="ctcEmail" type="email" class="fctrl" placeholder="nama@email.com" required>
-                        </div>
-
-                        <!-- Telepon -->
-                        <div class="col-sm-6">
-                           <label class="flbl" for="ctcPhone">Nomor Telepon</label>
-                           <input id="ctcPhone" type="tel" class="fctrl" placeholder="+62 8xx-xxxx-xxxx">
-                        </div>
-
-                        <!-- Keperluan -->
-                        <div class="col-sm-6">
-                           <label class="flbl" for="ctcTopic">Keperluan *</label>
-                           <select id="ctcTopic" class="fctrl" required>
-                              <option value="">Pilih keperluan</option>
-                              <option value="umum">Pertanyaan Umum</option>
-                              <option value="reservasi">Reservasi</option>
-                              <option value="katering">Katering &amp; Acara</option>
-                              <option value="menu">Informasi Menu</option>
-                              <option value="saran">Saran &amp; Masukan</option>
-                              <option value="kerjasama">Kerja Sama</option>
-                           </select>
-                        </div>
-
-                        <!-- Pesan -->
-                        <div class="col-12">
-                           <label class="flbl" for="ctcMsg">Pesan *</label>
-                           <textarea id="ctcMsg" class="fctrl" rows="5" placeholder="Tuliskan pesan Anda di sini..."
-                              required></textarea>
-                        </div>
-
-                        <!-- Tombol kirim -->
-                        <div class="col-12">
-                           <button type="submit" class="btn-red" id="ctcBtn">
-                              <i class="fas fa-paper-plane"></i>
-                              Kirim Pesan
-                           </button>
-                        </div>
-
-                     </div>
-                  </form>
-
-                  <!-- Pesan sukses -->
-                  <div class="sucmsg" id="ctcOk">
-                     <i class="fas fa-check-circle"></i>
-                     <p>Pesan berhasil dikirim! Kami akan segera menghubungi Anda.</p>
-                  </div>
-               </div>
-            </div>
-
-         </div>
-      </div>
-   </section>
-
-
-   <!-- ============================================================
-       FOOTER
-       ============================================================ -->
+   FOOTER
+   ============================================================ -->
    <footer>
       <div class="container">
          <div class="row g-5">
@@ -1347,7 +1207,6 @@
                   <li class="nav-item"><a class="nav-link" href="#chefs">Juru Masak</a></li>
                   <li class="nav-item"><a class="nav-link" href="#testimonials">Ulasan</a></li>
                   <li class="nav-item"><a class="nav-link" href="#reservation">Reservasi</a></li>
-                  <li class="nav-item"><a class="nav-link" href="#contact-section">Kontak</a></li>
                </ul>
             </div>
 
@@ -1482,15 +1341,28 @@
                if (error.status === 401) return null;
                throw error;
             });
+            const isAdmin = !!(user && user.role === 'admin');
+
             document.getElementById('loginBtn').hidden = !!user;
             document.getElementById('accountMenu').hidden = !user;
             document.getElementById('logoutBtn').hidden = !user;
+
+            // Tampilkan tombol Panel Admin hanya jika role === 'admin'
+            document.getElementById('navAdminBtn').hidden = !isAdmin;
+            document.getElementById('adminMenuItem').hidden = !isAdmin;
+            document.getElementById('adminMenuDivider').hidden = !isAdmin;
+
             const accountName = document.getElementById('accountName');
             accountName.hidden = !user;
             accountName.textContent = user ? user.username : '';
          } catch (_) { /* Tautan login tetap tersedia ketika server tidak dapat dijangkau. */ }
       }
+
+      // Jalankan syncAccount saat halaman dimuat / ditampilkan kembali
+      syncAccount();
       window.addEventListener('pageshow', syncAccount);
+
+      // Fungsi tombol Keluar di dalam dropdown
       document.getElementById('logoutBtn').addEventListener('click', async function () {
          this.disabled = true;
          try {

@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Panel Admin & Operator — Warung Banjar</title>
+    <link rel="stylesheet" href="css/bootstrap.min.css" />
+    <style>
+        body {
+            background-color: #f4f6f9;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+
+        .navbar-warban {
+            background: linear-gradient(135deg, #2b1d16, #4a3225);
+            color: #fff;
+        }
+
+        .stat-card {
+            border: none;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+
+        .badge-status {
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+        }
+
+        .st-pending {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .st-confirmed {
+            background: #cfe2ff;
+            color: #084298;
+        }
+
+        .st-preparing,
+        .st-ready,
+        .st-delivering {
+            background: #e0cffc;
+            color: #3d0a91;
+        }
+
+        .st-completed {
+            background: #d1e7dd;
+            color: #0f5132;
+        }
+
+        .st-cancelled,
+        .st-no_show {
+            background: #f8d7da;
+            color: #842029;
+        }
+
+        .table th {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            color: #6c757d;
+            white-space: nowrap;
+        }
+
+        .table td {
+            vertical-align: middle;
+            font-size: 0.92rem;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- Navbar -->
+    <nav class="navbar navbar-warban px-4 py-3 shadow-sm">
+        <div class="container-fluid d-flex justify-content-between align-items-center">
+            <span class="navbar-brand mb-0 h1 text-white fs-5">Panel Admin & Operator — Warung Banjar</span>
+            <div class="d-flex align-items-center gap-2">
+                <a href="index.html" class="btn btn-sm btn-outline-light">Lihat Website</a>
+                <button class="btn btn-sm btn-light" onclick="refreshAll()">Muat Ulang Data</button>
+                <button class="btn btn-sm btn-danger" onclick="logout()">Keluar</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Dashboard Utama -->
+    <div class="container-fluid px-4 py-4">
+
+        <!-- Kartu Statistik -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card p-3">
+                    <div class="text-muted small">Reservasi Baru (Pending)</div>
+                    <div class="fs-3 fw-bold text-warning" id="statPendingResv">0</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card p-3">
+                    <div class="text-muted small">Reservasi Hari Ini</div>
+                    <div class="fs-3 fw-bold text-primary" id="statTodayResv">0</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card p-3">
+                    <div class="text-muted small">Pesanan Baru (Pending)</div>
+                    <div class="fs-3 fw-bold text-danger" id="statPendingOrders">0</div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card p-3">
+                    <div class="text-muted small">Omzet Hari Ini</div>
+                    <div class="fs-4 fw-bold text-success" id="statRevenueToday">Rp 0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Navigasi Tab -->
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <button class="nav-link active fw-semibold" id="tabResvBtn" onclick="switchTab('reservations')">Daftar
+                    Reservasi</button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link fw-semibold" id="tabOrderBtn" onclick="switchTab('orders')">Daftar
+                    Pesanan</button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link fw-semibold" id="tabUserBtn" onclick="switchTab('users')">Data User</button>
+            </li>
+        </ul>
+
+        <!-- Section: Reservasi -->
+        <div id="reservationsSection" class="card stat-card p-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h6 class="fw-bold mb-0">Data Reservasi Pelanggan</h6>
+                <div class="d-flex flex-wrap gap-2">
+                    <select id="resvStatusFilter" class="form-select form-select-sm" style="width: auto;"
+                        onchange="loadReservations()">
+                        <option value="">Semua Status</option>
+                        <option value="pending" selected>Baru (Pending)</option>
+                        <option value="confirmed">Dikonfirmasi (Confirmed)</option>
+                        <option value="completed">Selesai (Completed)</option>
+                        <option value="cancelled">Dibatalkan (Cancelled)</option>
+                        <option value="no_show">Tidak Hadir (No Show)</option>
+                    </select>
+                    <input type="date" id="resvDateFilter" class="form-control form-control-sm" style="width: auto;"
+                        onchange="loadReservations()" />
+                    <button class="btn btn-sm btn-outline-secondary" onclick="resetResvFilter()">Tampilkan
+                        Semua</button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Kode</th>
+                            <th>Pelanggan</th>
+                            <th>Kontak / WA</th>
+                            <th>Jadwal (Tgl & Jam)</th>
+                            <th>Tamu</th>
+                            <th>Catatan</th>
+                            <th>Status</th>
+                            <th>Aksi Operator</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resvTableBody">
+                        <tr>
+                            <td colspan="8" class="text-center py-4 text-muted">Memuat data reservasi...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Section: Pesanan -->
+        <div id="ordersSection" class="card stat-card p-3 d-none">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h6 class="fw-bold mb-0">Data Pesanan Delivery & Pickup</h6>
+                <select id="orderStatusFilter" class="form-select form-select-sm" style="width: auto;"
+                    onchange="loadOrders()">
+                    <option value="">Semua Status</option>
+                    <option value="pending">Pending</option>
+                    <option value="confirmed">Confirmed</option>
+                    <option value="preparing">Preparing</option>
+                    <option value="ready">Ready</option>
+                    <option value="delivering">Delivering</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                </select>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Kode</th>
+                            <th>Pelanggan</th>
+                            <th>Tipe & Alamat</th>
+                            <th>Menu Dipesan</th>
+                            <th>Total</th>
+                            <th>Status</th>
+                            <th>Ubah Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="orderTableBody">
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted">Memuat data pesanan...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Section: Users -->
+        <div id="usersSection" class="card stat-card p-3 d-none">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0">Daftar Akun Pengguna Terdaftar</h6>
+                <span class="text-muted small">Password tersimpan aman menggunakan algoritma hash
+                    <code>scrypt</code></span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Username</th>
+                            <th>Status Password</th>
+                            <th>Hak Akses (Role)</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="userTableBody">
+                        <tr>
+                            <td colspan="5" class="text-center py-4 text-muted">Memuat data user...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const API_BASE = '/api/admin';
+        const ORDER_NEXT = {
+            pending: ['confirmed', 'cancelled'],
+            confirmed: ['preparing', 'cancelled'],
+            preparing: ['ready', 'cancelled'],
+            ready: ['delivering', 'completed'],
+            delivering: ['completed', 'cancelled'],
+            completed: [],
+            cancelled: []
+        };
+
+        async function apiFetch(path, options = {}) {
+            const res = await fetch(API_BASE + path, {
+                ...options,
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(options.headers || {})
+                }
+            });
+            if (res.status === 401) { window.location.replace('/login.html'); return; }
+            if (res.status === 403) { window.location.replace('/index.html'); return; }
+            if (res.status === 204) return null;
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+            return data;
+        }
+
+        async function logout() {
+            await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+            window.location.replace('/login.html');
+        }
+
+        function switchTab(tab) {
+            document.getElementById('reservationsSection').classList.toggle('d-none', tab !== 'reservations');
+            document.getElementById('ordersSection').classList.toggle('d-none', tab !== 'orders');
+            document.getElementById('usersSection').classList.toggle('d-none', tab !== 'users');
+
+            document.getElementById('tabResvBtn').classList.toggle('active', tab === 'reservations');
+            document.getElementById('tabOrderBtn').classList.toggle('active', tab === 'orders');
+            document.getElementById('tabUserBtn').classList.toggle('active', tab === 'users');
+
+            if (tab === 'reservations') loadReservations();
+            else if (tab === 'orders') loadOrders();
+            else if (tab === 'users') loadUsers();
+        }
+
+        function rupiah(n) {
+            return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+        }
+
+        function esc(str) {
+            return String(str ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        }
+
+        async function loadUsers() {
+            const tbody = document.getElementById('userTableBody');
+            try {
+                const data = await apiFetch('/users');
+                if (!data) return;
+                if (!data.items || data.items.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Belum ada akun terdaftar.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = data.items.map(u => {
+                    const isAdmin = u.role === 'admin';
+                    const nextRole = isAdmin ? 'user' : 'admin';
+                    return `
+            <tr>
+            <td class="font-monospace">#${esc(u.id)}</td>
+            <td class="fw-semibold">${esc(u.username)}</td>
+            <td><span class="badge bg-light text-dark border">Terenkripsi (scrypt)</span></td>
+            <td>
+                <span class="badge-status ${isAdmin ? 'st-confirmed' : 'st-completed'}">
+                ${isAdmin ? 'ADMIN' : 'PELANGGAN (USER)'}
+                </span>
+            </td>
+            <td>
+                <div class="btn-group btn-group-sm">
+                <button class="btn btn-outline-primary" onclick="toggleUserRole(${u.id}, '${esc(u.username)}', '${nextRole}')">
+                    Jadikan ${isAdmin ? 'User' : 'Admin'}
+                </button>
+                <button class="btn btn-danger" onclick="deleteUser(${u.id}, '${esc(u.username)}')">Hapus</button>
+                </div>
+            </td>
+            </tr>
+        `;
+                }).join('');
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-danger">Error: ${esc(err.message)}</td></tr>`;
+            }
+        }
+
+        async function loadStats() {
+            try {
+                const s = await apiFetch('/stats');
+                if (!s) return;
+                document.getElementById('statPendingResv').textContent = s.pending_reservations;
+                document.getElementById('statTodayResv').textContent = s.reservations_today;
+                document.getElementById('statPendingOrders').textContent = s.pending_orders;
+                document.getElementById('statRevenueToday').textContent = rupiah(s.revenue_today);
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function loadReservations() {
+            const tbody = document.getElementById('resvTableBody');
+            const status = document.getElementById('resvStatusFilter').value;
+            const date = document.getElementById('resvDateFilter').value;
+            const params = new URLSearchParams({ limit: '50' });
+            if (status) params.set('status', status);
+            if (date) params.set('date', date);
+
+            try {
+                const data = await apiFetch('/reservations?' + params.toString());
+                if (!data) return;
+                if (!data.items || data.items.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">Tidak ada data reservasi untuk filter ini.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = data.items.map(r => {
+                    const waText = `Halo Kak ${r.name}, reservasi Anda di Warung Banjar dengan kode *${r.code}* pada tanggal ${r.date} pukul ${r.time} WITA untuk ${r.guests} orang telah kami terima.`;
+                    const waLink = r.phone ? `https://wa.me/${esc(r.phone)}?text=${encodeURIComponent(waText)}` : '#';
+                    return `
+                <tr>
+                <td class="fw-bold font-monospace">${esc(r.code)}</td>
+                <td>
+                    <div class="fw-semibold">${esc(r.name)}</div>
+                    <div class="small text-muted">${esc(r.email || '-')}</div>
+                </td>
+                <td>
+                    <div>${esc(r.phone)}</div>
+                    ${r.phone ? `<a href="${waLink}" target="_blank" class="badge bg-success text-decoration-none">Hubungi WA</a>` : ''}
+                </td>
+                <td><strong>${esc(r.date)}</strong><br><span class="text-muted small">Pukul ${esc(r.time)} WITA</span></td>
+                <td>${esc(r.guests)} Orang</td>
+                <td class="small" style="max-width: 200px;">${esc(r.notes || '-')}</td>
+                <td><span class="badge-status st-${esc(r.status)}">${esc(r.status)}</span></td>
+                <td>
+                    <div class="btn-group btn-group-sm">
+                    ${r.status === 'pending' ? `<button class="btn btn-primary" onclick="updateResv('${esc(r.code)}','confirmed')">Konfirmasi</button>` : ''}
+                    ${['pending', 'confirmed'].includes(r.status) ? `<button class="btn btn-success" onclick="updateResv('${esc(r.code)}','completed')">Selesai</button>` : ''}
+                    ${['pending', 'confirmed'].includes(r.status) ? `<button class="btn btn-outline-danger" onclick="updateResv('${esc(r.code)}','cancelled')">Batal</button>` : ''}
+                    ${['pending', 'confirmed'].includes(r.status) ? `<button class="btn btn-outline-secondary" onclick="updateResv('${esc(r.code)}','no_show')">No Show</button>` : ''}
+                    <button class="btn btn-danger" onclick="deleteResv('${esc(r.code)}')">Hapus</button>
+                    </div>
+                </td>
+                </tr>
+            `;
+                }).join('');
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-danger">Error: ${esc(err.message)}</td></tr>`;
+            }
+        }
+
+        async function updateResv(code, status) {
+            if (!confirm(`Ubah status reservasi ${code} menjadi "${status}"?`)) return;
+            try {
+                await apiFetch(`/reservations/${encodeURIComponent(code)}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status })
+                });
+                refreshAll();
+            } catch (err) {
+                alert('Gagal mengubah status: ' + err.message);
+            }
+        }
+
+        function resetResvFilter() {
+            document.getElementById('resvStatusFilter').value = '';
+            document.getElementById('resvDateFilter').value = '';
+            loadReservations();
+        }
+
+        async function loadOrders() {
+            const tbody = document.getElementById('orderTableBody');
+            const status = document.getElementById('orderStatusFilter').value;
+            const params = new URLSearchParams({ limit: '50' });
+            if (status) params.set('status', status);
+
+            try {
+                const data = await apiFetch('/orders?' + params.toString());
+                if (!data) return;
+                if (!data.items || data.items.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">Belum ada data pesanan.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = data.items.map(o => {
+                    const menuList = (o.items || []).map(i => `${esc(i.name)} (x${i.qty})`).join(', ');
+                    let nextStates = ORDER_NEXT[o.status] || [];
+                    if (o.order_type !== 'delivery') nextStates = nextStates.filter(s => s !== 'delivering');
+                    return `
+                <tr>
+                <td class="fw-bold font-monospace">${esc(o.code)}</td>
+                <td><strong>${esc(o.customer_name)}</strong><br><span class="small text-muted">${esc(o.phone)}</span></td>
+                <td><span class="badge bg-secondary">${esc(o.order_type)}</span><div class="small text-muted mt-1">${esc(o.address || 'Ambil di tempat')}</div></td>
+                <td class="small" style="max-width: 220px;">${menuList}</td>
+                <td class="fw-semibold">${rupiah(o.total)}</td>
+                <td><span class="badge-status st-${esc(o.status)}">${esc(o.status)}</span></td>
+                <td>
+                    <div class="btn-group btn-group-sm">
+                    ${nextStates.map(st => `<button class="btn btn-outline-primary" onclick="updateOrder('${esc(o.code)}','${st}')">${st}</button>`).join('')}
+                    <button class="btn btn-danger" onclick="deleteOrder('${esc(o.code)}')">Hapus</button>
+                    </div>
+                </td>
+                </tr>
+            `;
+                }).join('');
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-danger">Error: ${esc(err.message)}</td></tr>`;
+            }
+        }
+
+        async function updateOrder(code, status) {
+            if (!confirm(`Ubah status pesanan ${code} menjadi "${status}"?`)) return;
+            try {
+                await apiFetch(`/orders/${encodeURIComponent(code)}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status })
+                });
+                refreshAll();
+            } catch (err) {
+                alert('Gagal mengubah status pesanan: ' + err.message);
+            }
+        }
+
+        async function toggleUserRole(id, username, nextRole) {
+            if (!confirm(`Ubah hak akses "${username}" menjadi ${nextRole.toUpperCase()}?`)) return;
+            try {
+                await apiFetch(`/users/${id}/role`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ role: nextRole })
+                });
+                loadUsers();
+            } catch (err) {
+                alert('Gagal mengubah role: ' + err.message);
+            }
+        }
+
+        async function deleteUser(id, username) {
+            if (!confirm(`Yakin ingin menghapus permanen akun "${username}"?`)) return;
+            try {
+                await apiFetch(`/users/${id}`, { method: 'DELETE' });
+                loadUsers();
+            } catch (err) {
+                alert('Gagal menghapus user: ' + err.message);
+            }
+        }
+
+        async function deleteResv(code) {
+            if (!confirm(`Yakin ingin menghapus permanen data reservasi ${code}?`)) return;
+            try {
+                await apiFetch(`/reservations/${encodeURIComponent(code)}`, { method: 'DELETE' });
+                refreshAll();
+            } catch (err) {
+                alert('Gagal menghapus reservasi: ' + err.message);
+            }
+        }
+
+        async function deleteOrder(code) {
+            if (!confirm(`Yakin ingin menghapus permanen data pesanan ${code}?`)) return;
+            try {
+                await apiFetch(`/orders/${encodeURIComponent(code)}`, { method: 'DELETE' });
+                refreshAll();
+            } catch (err) {
+                alert('Gagal menghapus pesanan: ' + err.message);
+            }
+        }
+
+        function refreshAll() {
+            loadStats();
+            loadReservations();
+            loadOrders();
+            loadUsers();
+        }
+
+        refreshAll();
+    </script>
+</body>
+
+</html>

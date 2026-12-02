@@ -1,19 +1,24 @@
-const express = require('express');
-const helmet = require('helmet');
-const cors = require('cors');
-const compression = require('compression');
-const path = require('path');
-const fs = require('fs');
+const express = require("express");
+const helmet = require("helmet");
+const cors = require("cors");
+const compression = require("compression");
+const path = require("path");
+const fs = require("fs");
 
-const { apiLimiter, requireAdmin, notFound, errorHandler } = require('./middleware');
-const publicRoutes = require('./routes/public');
-const ordersRoutes = require('./routes/orders');
-const reservationRoutes = require('./routes/reservations');
-const engagementRoutes = require('./routes/engagement');
-const adminRoutes = require('./routes/admin');
-const { auth } = require('./auth');
-const { productCache } = require('./product-cache');
-const { createModels } = require('./models');
+const {
+  apiLimiter,
+  requireAdmin,
+  notFound,
+  errorHandler,
+} = require("./middleware");
+const publicRoutes = require("./routes/public");
+const ordersRoutes = require("./routes/orders");
+const reservationRoutes = require("./routes/reservations");
+const engagementRoutes = require("./routes/engagement");
+const adminRoutes = require("./routes/admin");
+const { auth } = require("./auth");
+const { productCache } = require("./product-cache");
+const { createModels } = require("./models");
 
 /**
  * Bangun aplikasi Express. Dipisah dari server.js supaya mudah dites.
@@ -22,41 +27,73 @@ const { createModels } = require('./models');
  */
 function createApp(db, config) {
   const app = express();
-  app.locals.models = db.name !== ':memory:' ? createModels(db.name) : null;
+  app.locals.models = db.name !== ":memory:" ? createModels(db.name) : null;
   app.locals.productCache = productCache(db, config.redisUrl);
-  app.disable('x-powered-by');
-  app.set('trust proxy', 1); // di belakang Nginx/Cloudflare/Railway dsb, agar rate-limit membaca IP asli
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1); // di belakang Nginx/Cloudflare/Railway dsb, agar rate-limit membaca IP asli
 
   // CSP dimatikan karena frontend memakai inline script/style + CDN (Google Fonts, YouTube).
   // Kencangkan nanti kalau semua aset sudah lokal.
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+    }),
+  );
   app.use(compression());
 
   if (config.corsOrigins.length) {
-    app.use('/api', cors({ origin: config.corsOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allowedHeaders: ['Content-Type', 'x-admin-key', 'Authorization'], maxAge: 600 }));
+    app.use(
+      "/api",
+      cors({
+        origin: config.corsOrigins,
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allowedHeaders: ["Content-Type", "x-admin-key", "Authorization"],
+        maxAge: 600,
+      }),
+    );
   }
-  app.use('/api', express.json({ limit: '50kb' }));
-  app.use('/api', apiLimiter);
+  app.use("/api", express.json({ limit: "50kb" }));
+  app.use("/api", apiLimiter);
   const login = auth(db, config);
-  app.use('/api/auth', login.router);
-  if (config.staticDir) app.use('/api', login.requireLogin);
+  app.use("/api/auth", login.router);
+  if (config.staticDir) app.use("/api", login.requireLogin);
 
-  app.use('/api', publicRoutes(db));
-  app.use('/api/orders', ordersRoutes(db, config));
-  app.use('/api/reservations', reservationRoutes(db));
-  app.use('/api', engagementRoutes(db));
-  app.use('/api/admin', requireAdmin(config.adminKey), adminRoutes(db));
-  app.use('/api', notFound);
+  app.use("/api", publicRoutes(db));
+  app.use("/api/orders", ordersRoutes(db, config));
+  app.use("/api/reservations", reservationRoutes(db));
+  app.use("/api", engagementRoutes(db));
+  app.use("/api/admin", login.requireAdminRole, adminRoutes(db));
+  app.use("/api", notFound);
 
   // Sajikan frontend statis. Hanya folder/file frontend yang di-whitelist, supaya
   // backend/ (.env, database) TIDAK pernah ikut terekspos.
   const root = config.staticDir;
-  if (root && fs.existsSync(path.join(root, 'index.html'))) {
-    for (const dir of ['css', 'js', 'img', 'webfonts']) {
-      app.use(`/${dir}`, express.static(path.join(root, dir), { maxAge: config.env === 'production' ? '7d' : 0, dotfiles: 'deny' }));
+  if (root && fs.existsSync(path.join(root, "index.html"))) {
+    for (const dir of ["css", "js", "img", "webfonts"]) {
+      app.use(
+        `/${dir}`,
+        express.static(path.join(root, dir), {
+          maxAge: config.env === "production" ? "7d" : 0,
+          dotfiles: "deny",
+        }),
+      );
     }
-    app.get('/login.html', (_req, res) => res.sendFile(path.join(root, 'login.html')));
-    app.get(['/', '/index.html'], login.requireLogin, (_req, res) => res.sendFile(path.join(root, 'index.html')));
+    app.get("/login.html", (_req, res) =>
+      res.sendFile(path.join(root, "login.html")),
+    );
+    app.get(["/", "/index.html"], login.requireLogin, (_req, res) =>
+      res.sendFile(path.join(root, "index.html")),
+    );
+    app.get("/login.html", (_req, res) =>
+      res.sendFile(path.join(root, "login.html")),
+    );
+    app.get("/admin.html", login.requireAdminRole, (_req, res) =>
+      res.sendFile(path.join(root, "admin.html")),
+    );
+    app.get(["/", "/index.html"], login.requireLogin, (_req, res) =>
+      res.sendFile(path.join(root, "index.html")),
+    );
   }
 
   app.use(errorHandler);

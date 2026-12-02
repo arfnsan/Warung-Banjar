@@ -1,12 +1,13 @@
-const Database = require('better-sqlite3');
-const fs = require('fs');
-const path = require('path');
+const Database = require("better-sqlite3");
+const fs = require("fs");
+const path = require("path");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user'
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -109,17 +110,6 @@ CREATE TABLE IF NOT EXISTS reservations (
 );
 CREATE INDEX IF NOT EXISTS idx_resv_date ON reservations(date, status);
 
-CREATE TABLE IF NOT EXISTS contact_messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  email TEXT NOT NULL,
-  phone TEXT,
-  subject TEXT NOT NULL DEFAULT '',
-  message TEXT NOT NULL,
-  is_read INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-);
-
 CREATE TABLE IF NOT EXISTS reviews (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -148,43 +138,52 @@ CREATE TABLE IF NOT EXISTS settings (
 `;
 
 function openDb(file) {
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (file !== ":memory:")
+    fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+
+  // Migrasi aman jika database warban.db lama belum punya kolom role
+  const cols = db.prepare("PRAGMA table_info(users)").all();
+  if (!cols.some((c) => c.name === "role")) {
+    db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+  }
   return db;
 }
 
 const DEFAULT_SETTINGS = {
-  open_time: '09:00',
-  close_time: '22:00',        // sesuai HTML: 09.00 - 22.00
-  reservation_last_seating_before_close: '60', // menit; reservasi terakhir = tutup - 60 menit
-  reservation_capacity: '40', // total kursi per jendela waktu
-  reservation_stay_minutes: '90',
-  reservation_max_days_ahead: '60',
-  reservation_max_guests: '30',
-  delivery_fee: '0',          // "Gratis Antar"
-  free_delivery_min: '0',
-  min_order: '0',
+  open_time: "09:00",
+  close_time: "22:00", // sesuai HTML: 09.00 - 22.00
+  reservation_last_seating_before_close: "60", // menit; reservasi terakhir = tutup - 60 menit
+  reservation_capacity: "40", // total kursi per jendela waktu
+  reservation_stay_minutes: "90",
+  reservation_max_days_ahead: "60",
+  reservation_max_guests: "30",
+  delivery_fee: "0", // "Gratis Antar"
+  free_delivery_min: "0",
+  min_order: "0",
 };
 
 function getSettings(db) {
-  const rows = db.prepare('SELECT key, value FROM settings').all();
+  const rows = db.prepare("SELECT key, value FROM settings").all();
   const s = { ...DEFAULT_SETTINGS };
   for (const r of rows) s[r.key] = r.value;
   const num = (k) => Number(s[k]);
   return {
     open_time: s.open_time,
     close_time: s.close_time,
-    reservation_last_seating_before_close: num('reservation_last_seating_before_close'),
-    reservation_capacity: num('reservation_capacity'),
-    reservation_stay_minutes: num('reservation_stay_minutes'),
-    reservation_max_days_ahead: num('reservation_max_days_ahead'),
-    reservation_max_guests: num('reservation_max_guests'),
-    delivery_fee: num('delivery_fee'),
-    free_delivery_min: num('free_delivery_min'),
-    min_order: num('min_order'),
+    reservation_last_seating_before_close: num(
+      "reservation_last_seating_before_close",
+    ),
+    reservation_capacity: num("reservation_capacity"),
+    reservation_stay_minutes: num("reservation_stay_minutes"),
+    reservation_max_days_ahead: num("reservation_max_days_ahead"),
+    reservation_max_guests: num("reservation_max_guests"),
+    delivery_fee: num("delivery_fee"),
+    free_delivery_min: num("free_delivery_min"),
+    min_order: num("min_order"),
   };
 }
 

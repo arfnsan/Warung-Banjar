@@ -10,7 +10,7 @@ Backend untuk website **Warban – Warung Masakan Banjar**. Node.js + Express + 
 | Promo & countdown | `GET /api/promo`, `GET /api/promo/validate?code=&subtotal=` |
 | Pesanan | `POST /api/orders`, `GET /api/orders/:kode?phone=` (lacak) |
 | Reservasi | `GET /api/reservations/availability?date=`, `POST /api/reservations`, `GET /api/reservations/:kode?phone=` |
-| Kontak / Ulasan / Newsletter | `POST /api/contact`, `GET+POST /api/reviews`, `POST /api/newsletter` |
+| Ulasan / Newsletter | `GET+POST /api/reviews`, `POST /api/newsletter` |
 | Info warung | `GET /api/info` |
 
 Admin (header `x-admin-key: <ADMIN_API_KEY>` atau `Authorization: Bearer ...`):

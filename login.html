@@ -4,171 +4,360 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Masuk ke akun Warban">
+  <meta name="description" content="Masuk atau daftar akun Warban — Warung Masakan Banjar">
   <title>Masuk - Warban</title>
   <link
-    href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Poppins:wght@400;500;600&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Poppins:wght@400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/all.min.css">
   <style>
+    :root {
+      --primary: #d92b1c;
+      --primary-hover: #b82013;
+      --dark: #231610;
+      --cream: #fbf7f2;
+      --border: #e5dbd1;
+      --text-muted: #6c625b;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     body {
       min-height: 100vh;
-      background: var(--cream);
+      font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+      background-color: var(--cream);
+      color: var(--dark);
+      -webkit-font-smoothing: antialiased;
     }
 
     .login-page {
       min-height: 100vh;
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1.05fr 0.95fr;
     }
 
+    /* Panel Kiri (Visual & Branding) */
     .login-art {
-      background: linear-gradient(135deg, rgba(25, 15, 10, .78), rgba(90, 20, 10, .56)), url('img/banner-img.jpg') center/cover;
+      position: relative;
+      background:
+        linear-gradient(145deg, rgba(28, 15, 10, 0.86) 0%, rgba(110, 24, 14, 0.72) 100%),
+        url('img/banner-img.jpg') center/cover no-repeat;
       color: #fff;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: clamp(32px, 6vw, 80px);
+      padding: clamp(32px, 5vw, 68px);
     }
 
-    .login-art h1 {
+    .blogo {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      text-decoration: none;
       color: #fff;
-      font-size: clamp(2.5rem, 4vw, 4.5rem);
+      width: fit-content;
+    }
+
+    .bico {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--primary);
+      display: grid;
+      place-items: center;
+      font-size: 1.25rem;
+      box-shadow: 0 8px 20px rgba(217, 43, 28, 0.35);
+    }
+
+    .bname {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.65rem;
+      font-weight: 900;
+      letter-spacing: -0.5px;
+      line-height: 1;
+    }
+
+    .bname span {
+      color: #ff9f43;
+    }
+
+    .bsub {
+      font-size: 0.78rem;
+      color: rgba(255, 255, 255, 0.78);
+      letter-spacing: 0.4px;
+    }
+
+    .art-copy h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: clamp(2.2rem, 3.6vw, 3.6rem);
+      font-weight: 900;
       line-height: 1.15;
-      max-width: 620px;
+      margin-bottom: 16px;
+      max-width: 540px;
     }
 
-    .login-art p {
-      max-width: 500px;
-      line-height: 1.8;
+    .art-copy p {
+      font-size: 1rem;
+      line-height: 1.75;
+      color: rgba(255, 255, 255, 0.85);
+      max-width: 460px;
     }
 
-    .login-art .bname,
-    .login-art .bsub {
-      color: #fff;
+    .art-footer {
+      font-size: 0.82rem;
+      color: rgba(255, 255, 255, 0.65);
     }
 
+    /* Panel Kanan (Form Login & Register) */
     .login-form-side {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 32px 24px;
+      padding: clamp(28px, 5vw, 56px) 24px;
+      background: var(--cream);
     }
 
     .login-card {
-      width: min(100%, 430px);
+      width: min(100%, 440px);
+      background: #ffffff;
+      padding: clamp(28px, 4vw, 40px);
+      border-radius: 20px;
+      border: 1px solid rgba(229, 219, 209, 0.85);
+      box-shadow: 0 20px 45px rgba(35, 22, 16, 0.06);
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 500;
+      transition: color 0.2s ease;
+    }
+
+    .back-link:hover {
+      color: var(--primary);
     }
 
     .login-card h2 {
-      font-size: 2.25rem;
-      margin-bottom: 10px;
+      font-family: 'Playfair Display', serif;
+      font-size: 2rem;
+      font-weight: 900;
+      color: var(--dark);
+      margin-top: 20px;
+      margin-bottom: 6px;
     }
 
-    .login-card>p {
-      color: #666;
-      margin-bottom: 30px;
+    .login-card>p.subtitle {
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      line-height: 1.6;
+      margin-bottom: 22px;
     }
 
-    .login-card label {
+    /* Kotak Notifikasi (Alert Banner) */
+    .status-box {
+      display: none;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 13px 15px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      margin-bottom: 18px;
+      animation: fadeSlide 0.25s ease;
+    }
+
+    .status-box.show {
+      display: flex;
+    }
+
+    .status-box.error {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+
+    .status-box.success {
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+    }
+
+    .status-box.info {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+    }
+
+    .status-box i {
+      margin-top: 3px;
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+
+    @keyframes fadeSlide {
+      from {
+        opacity: 0;
+        transform: translateY(-6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Form Controls */
+    .field-group {
+      margin-bottom: 16px;
+    }
+
+    .field-group[hidden] {
+      display: none !important;
+    }
+
+    .field-group label {
       display: block;
       font-weight: 600;
-      font-size: .9rem;
-      margin: 18px 0 8px;
+      font-size: 0.86rem;
+      color: var(--dark);
+      margin-bottom: 7px;
     }
 
-    .login-card input {
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-wrap i.field-icon {
+      position: absolute;
+      left: 15px;
+      color: #9a8f87;
+      font-size: 0.92rem;
+      pointer-events: none;
+    }
+
+    .field-group input {
       width: 100%;
-      border: 1px solid #ddd3ca;
-      border-radius: 10px;
-      background: #fff;
-      padding: 14px 16px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      background: #fcfaf8;
+      color: var(--dark);
+      padding: 13px 42px 13px 40px;
       font: inherit;
+      font-size: 0.94rem;
+      transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
     }
 
-    .login-card input:focus {
-      outline: 2px solid var(--primary);
-      outline-offset: 2px;
+    .field-group input:focus {
+      outline: none;
+      background: #ffffff;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 4px rgba(217, 43, 28, 0.12);
     }
 
-    .login-card button {
+    .toggle-pass {
+      position: absolute;
+      right: 12px;
+      background: transparent !important;
+      border: 0 !important;
+      width: auto !important;
+      margin: 0 !important;
+      padding: 6px !important;
+      color: #8c8179 !important;
+      cursor: pointer;
+      font-size: 0.92rem;
+    }
+
+    .toggle-pass:hover {
+      color: var(--dark) !important;
+    }
+
+    .btn-submit {
       width: 100%;
       border: 0;
-      border-radius: 10px;
+      border-radius: 12px;
       background: var(--primary);
       color: #fff;
-      padding: 15px;
-      font: 600 1rem Poppins, sans-serif;
+      padding: 14px 18px;
+      font: 600 0.98rem 'Poppins', sans-serif;
       cursor: pointer;
-      margin-top: 26px;
+      margin-top: 8px;
+      box-shadow: 0 8px 20px rgba(217, 43, 28, 0.25);
+      transition: background-color 0.2s, transform 0.15s, box-shadow 0.2s;
     }
 
-    .login-card button:hover {
-      background: #bd2015;
+    .btn-submit:hover:not(:disabled) {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 10px 24px rgba(217, 43, 28, 0.32);
     }
 
-    .login-card button:disabled {
-      opacity: .65;
+    .btn-submit:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn-submit:disabled {
+      opacity: 0.65;
       cursor: wait;
     }
 
-    .login-card .auth-toggle {
-      width: auto;
-      margin: 0;
-      padding: 4px;
+    .login-note {
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid #f0e8e0;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+
+    .auth-toggle {
+      border: 0;
       background: transparent;
-      color: #bd2015;
-      font-size: inherit;
+      color: var(--primary);
+      font: 600 0.88rem 'Poppins', sans-serif;
+      cursor: pointer;
+      padding: 2px 4px;
       text-decoration: underline;
     }
 
-    .login-card a {
-      color: var(--primary);
-      font-weight: 600;
+    .auth-toggle:hover {
+      color: var(--primary-hover);
     }
 
-    .login-card a:focus-visible,
-    .login-card button:focus-visible {
-      outline: 2px solid var(--dark);
-      outline-offset: 3px;
-    }
-
-    .login-note {
-      margin-top: 20px;
-      padding: 13px 15px;
-      border-radius: 8px;
-      background: #fff0db;
-      color: #67420d;
-      font-size: .85rem;
-      line-height: 1.6;
-    }
-
-    #login-status {
-      margin-top: 14px;
-      color: #a21b12;
-      font-size: .9rem;
-    }
-
-    @media (max-width: 760px) {
+    @media (max-width: 860px) {
       .login-page {
         grid-template-columns: 1fr;
       }
 
       .login-art {
-        min-height: 220px;
-        gap: 35px;
+        min-height: 230px;
+        gap: 28px;
+        padding: 28px 24px;
       }
 
-      .login-art h1 {
-        font-size: 2rem;
+      .art-copy h1 {
+        font-size: 1.85rem;
+        margin-bottom: 6px;
       }
 
-      .login-art p {
+      .art-copy p,
+      .art-footer {
         display: none;
       }
 
       .login-form-side {
-        padding: 48px 24px;
+        padding: 32px 18px 48px;
       }
     }
   </style>
@@ -176,59 +365,139 @@
 
 <body>
   <main class="login-page">
+    <!-- Sisi Kiri -->
     <section class="login-art" aria-label="Warban">
       <a class="blogo" href="index.html" aria-label="Warban, kembali ke beranda">
         <span class="bico"><i class="fas fa-utensils" aria-hidden="true"></i></span>
-        <span><span class="bname">War<span>ban</span></span><br><span class="bsub">Warung Masakan Banjar</span></span>
+        <span>
+          <span class="bname">War<span>ban</span></span><br>
+          <span class="bsub">Warung Masakan Banjar</span>
+        </span>
       </a>
-      <div>
+
+      <div class="art-copy">
         <h1>Rasa Banjar selalu dekat dengan Anda.</h1>
-        <p>Masuk untuk menikmati pengalaman Warban.</p>
+        <p>Masuk untuk memesan hidangan khas Banjar favorit Anda atau melakukan reservasi meja dengan mudah.</p>
+      </div>
+
+      <div class="art-footer">
+        &copy; 2026 Warung Masakan Banjar &bull; Buka Setiap Hari Senin-Jumat, 09.00 – 22.00 WITA
       </div>
     </section>
+
+    <!-- Sisi Kanan -->
     <section class="login-form-side" aria-labelledby="login-title">
       <div class="login-card">
-        <a href="index.html"><i class="fas fa-arrow-left" aria-hidden="true"></i> Kembali ke beranda</a>
-        <h2 id="login-title" style="margin-top: 30px">Selamat datang!</h2>
-        <p id="login-description">Masukkan username dan kata sandi Anda.</p>
+        <a class="back-link" href="index.html">
+          <i class="fas fa-arrow-left" aria-hidden="true"></i> Kembali ke beranda
+        </a>
+
+        <h2 id="login-title">Selamat datang!</h2>
+        <p class="subtitle" id="login-description">Masukkan username dan kata sandi Anda untuk melanjutkan.</p>
+
+        <!-- Kotak Notifikasi Dinamis -->
+        <div id="status-box" class="status-box" role="status" aria-live="polite">
+          <i id="status-icon" class="fas fa-circle-info" aria-hidden="true"></i>
+          <span id="status-text"></span>
+        </div>
+
         <form id="login-form">
-          <label for="username">Username</label>
-          <input id="username" name="username" type="text" autocomplete="username" minlength="3" maxlength="50"
-            required>
-          <label for="password">Kata sandi</label>
-          <input id="password" name="password" type="password" autocomplete="current-password"
-            placeholder="Masukkan kata sandi" minlength="8" maxlength="1024" required>
-          <div id="confirm-field" hidden>
-            <label for="confirm-password">Ulangi kata sandi</label>
-            <input id="confirm-password" type="password" autocomplete="new-password"
-              placeholder="Ulangi kata sandi Anda" minlength="8" maxlength="1024" disabled>
+          <div class="field-group">
+            <label for="username">Username</label>
+            <div class="input-wrap">
+              <i class="fas fa-user field-icon" aria-hidden="true"></i>
+              <input id="username" name="username" type="text" autocomplete="username" placeholder="Masukkan username"
+                minlength="3" maxlength="50" required>
+            </div>
           </div>
-          <button type="submit" id="submit-auth">Masuk</button>
-          <p id="login-status" role="status" aria-live="polite"></p>
+
+          <div class="field-group">
+            <label for="password">Kata sandi</label>
+            <div class="input-wrap">
+              <i class="fas fa-lock field-icon" aria-hidden="true"></i>
+              <input id="password" name="password" type="password" autocomplete="current-password"
+                placeholder="Minimal 8 karakter" minlength="8" maxlength="1024" required>
+              <button type="button" class="toggle-pass" aria-label="Tampilkan atau sembunyikan kata sandi"
+                onclick="toggleVisibility('password', this)">
+                <i class="fas fa-eye" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group" id="confirm-field" hidden>
+            <label for="confirm-password">Ulangi kata sandi</label>
+            <div class="input-wrap">
+              <i class="fas fa-shield-halved field-icon" aria-hidden="true"></i>
+              <input id="confirm-password" name="confirm-password" type="password" autocomplete="new-password"
+                placeholder="Ketik ulang kata sandi Anda" minlength="8" maxlength="1024" disabled>
+              <button type="button" class="toggle-pass" aria-label="Tampilkan atau sembunyikan konfirmasi kata sandi"
+                onclick="toggleVisibility('confirm-password', this)">
+                <i class="fas fa-eye" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn-submit" id="submit-auth">Masuk</button>
         </form>
-        <p class="login-note"><span id="auth-prompt">Belum punya akun?</span> <button type="button" class="auth-toggle"
-            id="auth-toggle">Daftar akun</button></p>
+
+        <p class="login-note">
+          <span id="auth-prompt">Belum punya akun?</span>
+          <button type="button" class="auth-toggle" id="auth-toggle">Daftar akun</button>
+        </p>
       </div>
     </section>
   </main>
+
   <script src="js/auth-client.js"></script>
   <script>
     const form = document.getElementById('login-form');
-    const status = document.getElementById('login-status');
+    const statusBox = document.getElementById('status-box');
+    const statusIcon = document.getElementById('status-icon');
+    const statusText = document.getElementById('status-text');
     const button = document.getElementById('submit-auth');
     const toggle = document.getElementById('auth-toggle');
+    const usernameInput = document.getElementById('username');
     const password = document.getElementById('password');
     const confirmation = document.getElementById('confirm-password');
     let registering = false;
-    window.warbanAuthReady.then(state => {
-      if (state.error) status.textContent = state.error.message;
-    });
 
-    function setMode(register) {
+    function showNotice(type, message) {
+      if (!message) {
+        statusBox.className = 'status-box';
+        statusText.textContent = '';
+        return;
+      }
+      const icons = {
+        success: 'fa-circle-check',
+        error: 'fa-circle-exclamation',
+        info: 'fa-circle-info'
+      };
+      statusBox.className = `status-box show ${type}`;
+      statusIcon.className = `fas ${icons[type] || icons.info}`;
+      statusText.textContent = message;
+    }
+
+    function toggleVisibility(inputId, btn) {
+      const input = document.getElementById(inputId);
+      const icon = btn.querySelector('i');
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      icon.className = isHidden ? 'fas fa-eye-slash' : 'fas fa-eye';
+    }
+
+    if (window.warbanAuthReady) {
+      window.warbanAuthReady.then(state => {
+        if (state && state.error) showNotice('error', state.error.message);
+      });
+    }
+
+    function setMode(register, keepNotice = false) {
       registering = register;
       document.title = register ? 'Daftar Akun - Warban' : 'Masuk - Warban';
       document.getElementById('login-title').textContent = register ? 'Buat akun Warban' : 'Selamat datang!';
-      document.getElementById('login-description').textContent = register ? 'Pilih username dan kata sandi minimal 8 karakter.' : 'Masukkan username dan kata sandi Anda.';
+      document.getElementById('login-description').textContent = register
+        ? 'Lengkapi username dan kata sandi minimal 8 karakter.'
+        : 'Masukkan username dan kata sandi Anda untuk melanjutkan.';
       document.getElementById('confirm-field').hidden = !register;
       confirmation.disabled = !register;
       confirmation.required = register;
@@ -237,41 +506,61 @@
       password.value = '';
       password.autocomplete = register ? 'new-password' : 'current-password';
       button.textContent = register ? 'Daftar akun' : 'Masuk';
-      toggle.textContent = register ? 'Masuk' : 'Daftar akun';
+      toggle.textContent = register ? 'Masuk sekarang' : 'Daftar akun';
       document.getElementById('auth-prompt').textContent = register ? 'Sudah punya akun?' : 'Belum punya akun?';
-      status.textContent = '';
+      if (!keepNotice) showNotice('', '');
     }
 
     toggle.addEventListener('click', () => {
       setMode(!registering);
-      document.getElementById('username').focus();
+      usernameInput.focus();
     });
+
     form.addEventListener('input', () => confirmation.setCustomValidity(''));
+
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
+
       if (registering && confirmation.value !== password.value) {
-        confirmation.setCustomValidity('Kata sandi belum sama.');
-        confirmation.reportValidity();
+        showNotice('error', 'Konfirmasi kata sandi tidak cocok. Pastikan kedua kata sandi sama.');
+        confirmation.focus();
         return;
       }
-      status.textContent = '';
+
+      showNotice('', '');
       button.disabled = true;
       toggle.disabled = true;
-      button.textContent = registering ? 'Membuat akun...' : 'Memeriksa akun...';
+      button.textContent = registering ? 'Mendaftarkan akun...' : 'Memeriksa akun...';
+
       try {
         const data = await window.warbanAuth(registering ? 'register' : 'login', {
-          username: this.elements.namedItem('username').value,
-          password: this.elements.namedItem('password').value,
+          username: usernameInput.value,
+          password: password.value,
         });
+
         if (registering) {
-          setMode(false);
-          status.textContent = data.message;
+          setMode(false, true);
+          showNotice('success', data.message || 'Pendaftaran berhasil! Silakan masuk dengan akun baru Anda.');
           password.focus();
         } else {
-          location.replace('/');
+          const isAdmin = data.role === 'admin';
+          showNotice(
+            'success',
+            isAdmin
+              ? `Login berhasil! Selamat datang Admin (${data.username}), mengalihkan ke Panel Admin...`
+              : `Login berhasil! Selamat datang ${data.username}, mengalihkan ke beranda...`
+          );
+          setTimeout(() => {
+            location.replace(isAdmin ? '/admin.html' : '/index.html');
+          }, 900);
         }
       } catch (error) {
-        status.textContent = error.message;
+        showNotice(
+          'error',
+          registering
+            ? `Pendaftaran gagal: ${error.message}`
+            : `Login gagal: ${error.message}`
+        );
       } finally {
         button.disabled = false;
         toggle.disabled = false;

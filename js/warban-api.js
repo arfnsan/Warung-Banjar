@@ -194,13 +194,21 @@
       return menu;
     });
   }
-  var menuReady = loadMenu(0).then(function () {
-    renderMenuCards();
-  }).catch(function () {
-    menu = [];
-    var grid = $("#mgrid");
-    if (grid) grid.replaceChildren(h("p", { role: "status", text: "Menu gagal dimuat. Silakan muat ulang halaman." }));
-  });
+  var menuReady = loadMenu(0)
+    .then(function () {
+      renderMenuCards();
+    })
+    .catch(function () {
+      menu = [];
+      var grid = $("#mgrid");
+      if (grid)
+        grid.replaceChildren(
+          h("p", {
+            role: "status",
+            text: "Menu gagal dimuat. Silakan muat ulang halaman.",
+          }),
+        );
+    });
   api("/info")
     .then(function (d) {
       info = d;
@@ -209,7 +217,9 @@
     .catch(function () {});
 
   function findMenuById(id) {
-    return menu.find(function (it) { return String(it.id) === String(id); });
+    return menu.find(function (it) {
+      return String(it.id) === String(id);
+    });
   }
 
   // Bungkus openMenuPop (fungsi global di main.js) untuk menerjemahkan label popup ke Bahasa Indonesia
@@ -236,39 +246,118 @@
     if (!grid) return;
     grid.replaceChildren();
     menu.forEach(function (it) {
-      var card = h("div", {
-        class: "mcard", "data-menu-id": it.id,
-        "data-img": it.image || "", "data-title": it.name, "data-cat": it.category.name,
-        "data-price": rupiah(it.price), "data-old": it.old_price ? rupiah(it.old_price) : "",
-        "data-rating": it.rating, "data-reviews": it.review_count,
-        "data-cal": it.calories == null ? "-" : it.calories,
-        "data-time": it.prep_minutes == null ? "-" : it.prep_minutes,
-        "data-desc": it.description, "data-tags": it.tags.join(","),
-      },
-        h("div", { class: "mimg" },
+      var card = h(
+        "div",
+        {
+          class: "mcard",
+          "data-menu-id": it.id,
+          "data-img": it.image || "",
+          "data-title": it.name,
+          "data-cat": it.category.name,
+          "data-price": rupiah(it.price),
+          "data-old": it.old_price ? rupiah(it.old_price) : "",
+          "data-rating": it.rating,
+          "data-reviews": it.review_count,
+          "data-cal": it.calories == null ? "-" : it.calories,
+          "data-time": it.prep_minutes == null ? "-" : it.prep_minutes,
+          "data-desc": it.description,
+          "data-tags": it.tags.join(","),
+        },
+        h(
+          "div",
+          { class: "mimg" },
           h("img", { src: it.image || "", alt: it.name }),
-          it.badge && h("div", { class: "mbdg " + it.badge.style, text: it.badge.label }),
-          h("button", { type: "button", class: "mhrt", "aria-label": "Favorit: " + it.name }, h("i", { class: "far fa-heart" }))),
-        h("div", { class: "mbody" },
+          it.badge &&
+            h("div", { class: "mbdg " + it.badge.style, text: it.badge.label }),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "mhrt",
+              "aria-label": "Favorit: " + it.name,
+            },
+            h("i", { class: "far fa-heart" }),
+          ),
+        ),
+        h(
+          "div",
+          { class: "mbody" },
           h("div", { class: "mcat", text: it.category.name }),
           h("div", { class: "mtit", text: it.name }),
           h("div", { class: "mdesc", text: it.short_desc }),
-          h("div", { class: "mfoot" },
-            h("div", null,
-              h("div", { class: "mprice" }, rupiah(it.price) + " ", h("small", { text: it.old_price ? rupiah(it.old_price) : "" })),
-              h("div", { class: "mstars" }, h("i", { class: "fas fa-star" }), h("span", { text: " " + it.rating + " (" + it.review_count + ")" }))),
-            h("button", { type: "button", class: "madd", "aria-label": "Lihat detail: " + it.name }, h("i", { class: "fas fa-plus" })))));
-      grid.appendChild(h("div", { class: "col-sm-6 col-lg-4 mwrap" + (it.is_available ? "" : " wb-soldout"), "data-c": it.category.slug }, card));
+          h(
+            "div",
+            { class: "mfoot" },
+            h(
+              "div",
+              null,
+              h(
+                "div",
+                { class: "mprice" },
+                rupiah(it.price) + " ",
+                h("small", { text: it.old_price ? rupiah(it.old_price) : "" }),
+              ),
+              h(
+                "div",
+                { class: "mstars" },
+                h("i", { class: "fas fa-star" }),
+                h("span", {
+                  text: " " + it.rating + " (" + it.review_count + ")",
+                }),
+              ),
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "madd",
+                "aria-label": "Lihat detail: " + it.name,
+              },
+              h("i", { class: "fas fa-plus" }),
+            ),
+          ),
+        ),
+      );
+      grid.appendChild(
+        h(
+          "div",
+          {
+            class:
+              "col-sm-6 col-lg-4 mwrap" +
+              (it.is_available ? "" : " wb-soldout"),
+            "data-c": it.category.slug,
+          },
+          card,
+        ),
+      );
       paintHeart(card);
     });
-    if (!menu.length) grid.appendChild(h("p", { role: "status", text: "Belum ada menu tersedia." }));
+    if (!menu.length)
+      grid.appendChild(
+        h("p", { role: "status", text: "Belum ada menu tersedia." }),
+      );
     var active = $(".filtbtn.active");
-    if (typeof window.filterMenu === "function") window.filterMenu(active ? active.getAttribute("data-f") : "all");
+    if (typeof window.filterMenu === "function")
+      window.filterMenu(active ? active.getAttribute("data-f") : "all");
     var chips = $(".sovcats");
     if (chips) {
-      chips.replaceChildren(h("button", { type: "button", class: "sovcat active", "data-cat": "all", text: "Semua Menu" }));
+      chips.replaceChildren(
+        h("button", {
+          type: "button",
+          class: "sovcat active",
+          "data-cat": "all",
+          text: "Semua Menu",
+        }),
+      );
       menu.forEach(function (it) {
-        chips.appendChild(h("button", { type: "button", class: "sovcat", "data-menu-id": it.id, text: it.name }));
+        chips.appendChild(
+          h("button", {
+            type: "button",
+            class: "sovcat",
+            "data-menu-id": it.id,
+            text: it.name,
+          }),
+        );
       });
     }
   }
@@ -1272,24 +1361,6 @@
   });
 
   bindAction({
-    label: "kontak",
-    container: "#contact-section .fcard",
-    button: "#ctcBtn",
-    okEl: "#ctcOk",
-    endpoint: "/contact",
-    fields: {
-      name: true,
-      email: true,
-      phone: false,
-      subject: true,
-      message: true,
-    },
-    success: function (d) {
-      return d.message;
-    },
-  });
-
-  bindAction({
     label: "newsletter",
     container: "#newsletter .nl-form-wrap",
     button: "#nlBtn",
@@ -1394,7 +1465,10 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       var key = card.getAttribute("data-menu-id");
-      if (favs.indexOf(key) >= 0) favs = favs.filter(function (x) { return x !== key; });
+      if (favs.indexOf(key) >= 0)
+        favs = favs.filter(function (x) {
+          return x !== key;
+        });
       else favs.push(key);
       store(FAV_KEY, favs);
       paintHeart(card);
