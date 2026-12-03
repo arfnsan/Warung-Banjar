@@ -71,6 +71,7 @@
             font-size: 0.92rem;
         }
     </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 
 <body>
@@ -130,6 +131,10 @@
             </li>
             <li class="nav-item">
                 <button class="nav-link fw-semibold" id="tabUserBtn" onclick="switchTab('users')">Data User</button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link fw-semibold" id="tabAnalyticsBtn" onclick="switchTab('analytics')">Analitik &
+                    KPI</button>
             </li>
         </ul>
 
@@ -244,6 +249,89 @@
             </div>
         </div>
 
+        <!-- Section: Analitik & KPI E-Commerce -->
+        <div id="analyticsSection" class="d-none">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <h5 class="fw-bold mb-0">Analitik Data & KPI E-Commerce</h5>
+                    <small class="text-muted">Alur: Event Tracking &rarr; ETL Database &rarr; Analisis Transaksi &rarr;
+                        Visualisasi &rarr; KPI</small>
+                </div>
+                <a href="/api/admin/analytics/export.csv" class="btn btn-sm btn-success">
+                    Download Dataset ETL (.CSV)
+                </a>
+            </div>
+
+            <!-- 3 Kartu KPI Utama (CVR, AOV, CLV) -->
+            <div class="row g-3 mb-4">
+                <div class="col-md-4">
+                    <div class="card stat-card p-3 h-100 border-start border-4 border-primary">
+                        <div class="text-muted small fw-semibold">CVR (Conversion Rate)</div>
+                        <div class="fs-3 fw-bold text-primary my-1" id="kpiCvr">0%</div>
+                        <div class="small text-muted" id="kpiCvrDetail">0 transaksi dari 0 pengunjung</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card stat-card p-3 h-100 border-start border-4 border-success">
+                        <div class="text-muted small fw-semibold">AOV (Average Order Value)</div>
+                        <div class="fs-3 fw-bold text-success my-1" id="kpiAov">Rp 0</div>
+                        <div class="small text-muted">Rata-rata nilai belanja per transaksi</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card stat-card p-3 h-100 border-start border-4 border-warning">
+                        <div class="text-muted small fw-semibold">CLV (Customer Lifetime Value)</div>
+                        <div class="fs-3 fw-bold text-dark my-1" id="kpiClv">Rp 0</div>
+                        <div class="small text-muted" id="kpiClvDetail">AOV &times; frekuensi beli rata-rata</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Visualisasi Grafik (Line Chart Tren & Bar Chart Menu Terlaris) -->
+            <div class="row g-3 mb-4">
+                <div class="col-lg-7">
+                    <div class="card stat-card p-3 h-100">
+                        <h6 class="fw-bold mb-3">Grafik Tren Penjualan Harian (14 Hari Terakhir)</h6>
+                        <canvas id="salesTrendChart" height="130"></canvas>
+                    </div>
+                </div>
+                <div class="col-lg-5">
+                    <div class="card stat-card p-3 h-100">
+                        <h6 class="fw-bold mb-3">Grafik Menu Terlaris</h6>
+                        <canvas id="topProductsChart" height="175"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Funnel Pengunjung & Top Pelanggan -->
+            <div class="row g-3">
+                <div class="col-lg-5">
+                    <div class="card stat-card p-3 h-100">
+                        <h6 class="fw-bold mb-3">Conversion Funnel Pengunjung</h6>
+                        <ul class="list-group list-group-flush" id="funnelList"></ul>
+                    </div>
+                </div>
+                <div class="col-lg-7">
+                    <div class="card stat-card p-3 h-100">
+                        <h6 class="fw-bold mb-3">Pelanggan Paling Sering Belanja</h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Nama Pelanggan</th>
+                                        <th>No. Telepon</th>
+                                        <th>Frekuensi Beli</th>
+                                        <th>Total Belanja</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="topCustomersBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
     </div>
 
     <script>
@@ -289,6 +377,10 @@
             document.getElementById('tabOrderBtn').classList.toggle('active', tab === 'orders');
             document.getElementById('tabUserBtn').classList.toggle('active', tab === 'users');
 
+            document.getElementById('analyticsSection').classList.toggle('d-none', tab !== 'analytics');
+            document.getElementById('tabAnalyticsBtn').classList.toggle('active', tab === 'analytics');
+
+            if (tab === 'analytics') loadAnalytics();
             if (tab === 'reservations') loadReservations();
             else if (tab === 'orders') loadOrders();
             else if (tab === 'users') loadUsers();
@@ -494,6 +586,82 @@
                 loadUsers();
             } catch (err) {
                 alert('Gagal menghapus user: ' + err.message);
+            }
+        }
+
+        let trendChartInstance = null;
+        let productChartInstance = null;
+
+        async function loadAnalytics() {
+            try {
+                const data = await apiFetch('/analytics?days=14');
+                if (!data) return;
+
+                // KPI Cards
+                document.getElementById('kpiCvr').textContent = data.kpi.cvr + '%';
+                document.getElementById('kpiCvrDetail').textContent = `${data.kpi.total_orders} transaksi dari ${data.kpi.visitors} pengunjung`;
+                document.getElementById('kpiAov').textContent = rupiah(data.kpi.aov);
+                document.getElementById('kpiClv').textContent = rupiah(data.kpi.clv);
+                document.getElementById('kpiClvDetail').textContent = `Frekuensi rata-rata ${data.kpi.avg_frequency}x per pelanggan`;
+
+                // Funnel List
+                const f = data.funnel;
+                document.getElementById('funnelList').innerHTML = `
+                    <li class="list-group-item d-flex justify-content-between"><span>1. Kunjungan Website (Page View)</span><strong>${f.page_view} sesi</strong></li>
+                    <li class="list-group-item d-flex justify-content-between"><span>2. Lihat Detail Produk (View Item)</span><strong>${f.view_item} sesi</strong></li>
+                    <li class="list-group-item d-flex justify-content-between"><span>3. Tambah ke Keranjang (Add to Cart)</span><strong>${f.add_to_cart} sesi</strong></li>
+                    <li class="list-group-item d-flex justify-content-between text-success"><span>4. Transaksi Selesai (Purchase)</span><strong>${f.purchase} order</strong></li>
+                `;
+
+                // Top Customers Table
+                const custBody = document.getElementById('topCustomersBody');
+                custBody.innerHTML = data.top_customers.length
+                    ? data.top_customers.map(c => `
+                <tr>
+                    <td class="fw-semibold">${esc(c.customer_name)}</td>
+                    <td>${esc(c.phone)}</td>
+                    <td><span class="badge bg-primary">${c.frekuensi}x order</span></td>
+                    <td class="fw-semibold">${rupiah(c.total_belanja)}</td>
+                </tr>
+                `).join('')
+                    : '<tr><td colspan="4" class="text-center text-muted py-3">Belum ada data transaksi.</td></tr>';
+
+                // Line Chart: Tren Penjualan
+                const ctxTrend = document.getElementById('salesTrendChart');
+                if (trendChartInstance) trendChartInstance.destroy();
+                trendChartInstance = new Chart(ctxTrend, {
+                    type: 'line',
+                    data: {
+                        labels: data.daily_sales.map(d => d.tanggal),
+                        datasets: [{
+                            label: 'Omzet Harian (Rp)',
+                            data: data.daily_sales.map(d => d.omzet),
+                            borderColor: '#0d6efd',
+                            backgroundColor: 'rgba(13, 110, 253, 0.12)',
+                            fill: true,
+                            tension: 0.3
+                        }]
+                    },
+                    options: { responsive: true, plugins: { legend: { display: false } } }
+                });
+
+                // Bar Chart: Menu Terlaris
+                const ctxProd = document.getElementById('topProductsChart');
+                if (productChartInstance) productChartInstance.destroy();
+                productChartInstance = new Chart(ctxProd, {
+                    type: 'bar',
+                    data: {
+                        labels: data.top_products.map(p => p.name),
+                        datasets: [{
+                            label: 'Porsi Terjual',
+                            data: data.top_products.map(p => p.terjual),
+                            backgroundColor: ['#2b1d16', '#d92b1c', '#f59e0b', '#198754', '#0d6efd']
+                        }]
+                    },
+                    options: { responsive: true, plugins: { legend: { display: false } } }
+                });
+            } catch (err) {
+                console.error('Gagal memuat analitik:', err);
             }
         }
 

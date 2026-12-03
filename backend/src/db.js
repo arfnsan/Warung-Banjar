@@ -135,6 +135,16 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  event_name TEXT NOT NULL CHECK (event_name IN ('page_view','view_item','add_to_cart','begin_checkout','purchase')),
+  item_slug TEXT,
+  value INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_event_date ON analytics_events(event_name, created_at);
 `;
 
 function openDb(file) {

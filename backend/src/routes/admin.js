@@ -552,5 +552,204 @@ module.exports = (db) => {
     res.status(204).end();
   });
 
+  /* ---------- Analitik & KPI E-Commerce ---------- */
+  r.get('/analytics', (req, res) => {
+    const days = Math.min(90, Math.max(7, parseInt(req.query.days, 10) || 14));
+
+    // 1. Data Transaksi (Extract & Transform: hanya pesanan valid / tidak cancelled)
+    const orderAgg = db.prepare(`
+      SELECT
+        COUNT(*) AS total_orders,
+        COALESCE(SUM(total), 0) AS total_revenue,
+        COUNT(DISTINCT phone) AS unique_customers
+      FROM orders
+      WHERE status != 'cancelled'
+    `).get();
+
+    // 2. Data Pengunjung & Funnel dari Event Tracking
+    const visitors = db.prepare(`
+      SELECT COUNT(DISTINCT session_id) AS n
+      FROM analytics_events
+      WHERE event_name = 'page_view'
+    `).get().n;
+
+    const funnelRows = db.prepare(`
+      SELECT event_name, COUNT(DISTINCT session_id) AS sessions
+      FROM analytics_events
+      GROUP BY event_name
+    `).all();
+    const funnelMap = { page_view: 0, view_item: 0, add_to_cart: 0, purchase: orderAgg.total_orders };
+    for (const row of funnelRows) {
+      if (row.event_name !== 'purchase') funnelMap[row.event_name] = row.sessions;
+    }
+
+    // 3. Perhitungan KPI (CVR, AOV, CLV) sesuai rumus
+    const totalVisitors = Math.max(visitors, orderAgg.total_orders);
+    const cvr = totalVisitors > 0 ? Number(((orderAgg.total_orders / totalVisitors) * 100).toFixed(2)) : 0;
+    const aov = orderAgg.total_orders > 0 ? Math.round(orderAgg.total_revenue / orderAgg.total_orders) : 0;
+    const avgFreq = orderAgg.unique_customers > 0 ? Number((orderAgg.total_orders / orderAgg.unique_customers).toFixed(2)) : 0;
+    const clv = Math.round(aov * avgFreq);
+
+    // 4. Tren Penjualan Harian (untuk Visualisasi Grafik)
+    const dailySales = db.prepare(`
+      SELECT
+        date(created_at, '+8 hours') AS tanggal,
+        COUNT(*) AS transaksi,
+        COALESCE(SUM(total), 0) AS omzet
+      FROM orders
+      WHERE status != 'cancelled'
+        AND date(created_at, '+8 hours') >= date('now', '+8 hours', '-' || ? || ' days')
+      GROUP BY tanggal
+      ORDER BY tanggal ASC
+    `).all(days);
+
+    // 5. Produk Terlaris & Pelanggan Paling Sering Belanja (Analisis Transaksi)
+    const topProducts = db.prepare(`
+      SELECT oi.name, SUM(oi.qty) AS terjual, SUM(oi.price * oi.qty) AS pendapatan
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE o.status != 'cancelled'
+      GROUP BY oi.name
+      ORDER BY terjual DESC
+      LIMIT 5
+    `).all();
+
+    const topCustomers = db.prepare(`
+      SELECT customer_name, phone, COUNT(*) AS frekuensi, SUM(total) AS total_belanja
+      FROM orders
+      WHERE status != 'cancelled'
+      GROUP BY phone
+      ORDER BY frekuensi DESC, total_belanja DESC
+      LIMIT 5
+    `).all();
+
+    res.json({
+      kpi: {
+        visitors: totalVisitors,
+        total_orders: orderAgg.total_orders,
+        total_revenue: orderAgg.total_revenue,
+        unique_customers: orderAgg.unique_customers,
+        cvr,
+        aov,
+        avg_frequency: avgFreq,
+        clv,
+      },
+      funnel: funnelMap,
+      daily_sales: dailySales,
+      top_products: topProducts,
+      top_customers: topCustomers,
+    });
+  });
+
+  /* ---------- Analitik & KPI E-Commerce ---------- */
+  r.get('/analytics', (req, res) => {
+    const days = Math.min(90, Math.max(7, parseInt(req.query.days, 10) || 14));
+
+    // 1. Data Transaksi (Extract & Transform: hanya pesanan valid / tidak cancelled)
+    const orderAgg = db.prepare(`
+      SELECT
+        COUNT(*) AS total_orders,
+        COALESCE(SUM(total), 0) AS total_revenue,
+        COUNT(DISTINCT phone) AS unique_customers
+      FROM orders
+      WHERE status != 'cancelled'
+    `).get();
+
+    // 2. Data Pengunjung & Funnel dari Event Tracking
+    const visitors = db.prepare(`
+      SELECT COUNT(DISTINCT session_id) AS n
+      FROM analytics_events
+      WHERE event_name = 'page_view'
+    `).get().n;
+
+    const funnelRows = db.prepare(`
+      SELECT event_name, COUNT(DISTINCT session_id) AS sessions
+      FROM analytics_events
+      GROUP BY event_name
+    `).all();
+    const funnelMap = { page_view: 0, view_item: 0, add_to_cart: 0, purchase: orderAgg.total_orders };
+    for (const row of funnelRows) {
+      if (row.event_name !== 'purchase') funnelMap[row.event_name] = row.sessions;
+    }
+
+    // 3. Perhitungan KPI (CVR, AOV, CLV) sesuai rumus
+    const totalVisitors = Math.max(visitors, orderAgg.total_orders);
+    const cvr = totalVisitors > 0 ? Number(((orderAgg.total_orders / totalVisitors) * 100).toFixed(2)) : 0;
+    const aov = orderAgg.total_orders > 0 ? Math.round(orderAgg.total_revenue / orderAgg.total_orders) : 0;
+    const avgFreq = orderAgg.unique_customers > 0 ? Number((orderAgg.total_orders / orderAgg.unique_customers).toFixed(2)) : 0;
+    const clv = Math.round(aov * avgFreq);
+
+    // 4. Tren Penjualan Harian (untuk Visualisasi Grafik)
+    const dailySales = db.prepare(`
+      SELECT
+        date(created_at, '+8 hours') AS tanggal,
+        COUNT(*) AS transaksi,
+        COALESCE(SUM(total), 0) AS omzet
+      FROM orders
+      WHERE status != 'cancelled'
+        AND date(created_at, '+8 hours') >= date('now', '+8 hours', '-' || ? || ' days')
+      GROUP BY tanggal
+      ORDER BY tanggal ASC
+    `).all(days);
+
+    // 5. Produk Terlaris & Pelanggan Paling Sering Belanja (Analisis Transaksi)
+    const topProducts = db.prepare(`
+      SELECT oi.name, SUM(oi.qty) AS terjual, SUM(oi.price * oi.qty) AS pendapatan
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE o.status != 'cancelled'
+      GROUP BY oi.name
+      ORDER BY terjual DESC
+      LIMIT 5
+    `).all();
+
+    const topCustomers = db.prepare(`
+      SELECT customer_name, phone, COUNT(*) AS frekuensi, SUM(total) AS total_belanja
+      FROM orders
+      WHERE status != 'cancelled'
+      GROUP BY phone
+      ORDER BY frekuensi DESC, total_belanja DESC
+      LIMIT 5
+    `).all();
+
+    res.json({
+      kpi: {
+        visitors: totalVisitors,
+        total_orders: orderAgg.total_orders,
+        total_revenue: orderAgg.total_revenue,
+        unique_customers: orderAgg.unique_customers,
+        cvr,
+        aov,
+        avg_frequency: avgFreq,
+        clv,
+      },
+      funnel: funnelMap,
+      daily_sales: dailySales,
+      top_products: topProducts,
+      top_customers: topCustomers,
+    });
+  });
+
+  // Export CSV hasil ETL agar siap diolah lebih lanjut di Python/Pandas atau Excel
+  r.get('/analytics/export.csv', (_req, res) => {
+    const rows = db.prepare(`
+      SELECT code, customer_name, phone, order_type, payment_method, subtotal, discount, total, status,
+      datetime(created_at, '+8 hours') AS waktu_wita
+      FROM orders
+      ORDER BY id DESC
+    `).all();
+
+    const header = 'kode_pesanan,nama_pelanggan,telepon,tipe_order,pembayaran,subtotal,diskon,total,status,waktu_wita\n';
+    const csv = header + rows.map((r) =>
+      [r.code, r.customer_name, r.phone, r.order_type, r.payment_method, r.subtotal, r.discount, r.total, r.status, r.waktu_wita]
+        .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+        .join(',')
+    ).join('\n');
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="warban_etl_transaksi.csv"');
+    res.send(csv);
+  });
+
   return r;
 };

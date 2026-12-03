@@ -1476,6 +1476,43 @@
     true,
   );
 
+  /* ======================= Event Tracking (Analitik Funnel) ======================= */
+  var SID_KEY = "warban_analytics_sid";
+  var sid = store(SID_KEY);
+  if (!sid) {
+    sid = "wb_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    store(SID_KEY, sid);
+  }
+  function trackEvent(eventName, itemSlug, value) {
+    api("/track", {
+      method: "POST",
+      body: {
+        session_id: sid,
+        event_name: eventName,
+        item_slug: itemSlug || null,
+        value: value || 0,
+      },
+    }).catch(function () {});
+  }
+
+  // 1. Catat kunjungan halaman (page_view)
+  trackEvent("page_view");
+
+  // 2. Catat saat pengunjung melihat detail menu (view_item)
+  document.addEventListener("click", function (e) {
+    var card = e.target.closest && e.target.closest(".mcard");
+    if (card && !e.target.closest(".mhrt")) {
+      trackEvent("view_item", card.getAttribute("data-menu-id"));
+    }
+  });
+
+  // 3. Catat saat pengunjung menambah item ke keranjang (add_to_cart)
+  var origAddToCart = addToCart;
+  addToCart = function (item, qty) {
+    origAddToCart(item, qty);
+    trackEvent("add_to_cart", item.slug, item.price * qty);
+  };
+
   /* ======================= API publik ======================= */
   window.Warban = {
     api: api,

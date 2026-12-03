@@ -59,6 +59,19 @@ function createApp(db, config) {
   app.use("/api/auth", login.router);
   if (config.staticDir) app.use("/api", login.requireLogin);
 
+  // Endpoint Event Tracking (GA4-style Funnel)
+  app.post('/api/track', (req, res) => {
+    const { session_id, event_name, item_slug, value } = req.body || {};
+    const allowed = ['page_view', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase'];
+    if (!session_id || !allowed.includes(event_name)) {
+      return res.status(400).json({ ok: false });
+    }
+    db.prepare(
+      'INSERT INTO analytics_events (session_id, event_name, item_slug, value) VALUES (?, ?, ?, ?)'
+    ).run(String(session_id).slice(0, 64), event_name, item_slug ? String(item_slug).slice(0, 80) : null, Number(value) || 0);
+    res.status(201).json({ ok: true });
+  });
+
   app.use("/api", publicRoutes(db));
   app.use("/api/orders", ordersRoutes(db, config));
   app.use("/api/reservations", reservationRoutes(db));
