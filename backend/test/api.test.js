@@ -4,10 +4,10 @@ const assert = require("node:assert/strict");
 const { openDb } = require("../src/db");
 const { seed } = require("../src/seed");
 const { createApp } = require("../src/app");
+const { hashPassword } = require("../src/auth");
 const { nowWita, addDays } = require("../src/utils");
 
-const ADMIN = "test-admin-key-123";
-let server, base, db;
+let server, base, db, adminCookie, userCookie;
 
 const api = async (method, path, body, headers = {}) => {
   const res = await fetch(base + path, {
@@ -24,15 +24,26 @@ const api = async (method, path, body, headers = {}) => {
   }
   return { status: res.status, body: json };
 };
-const admin = (m, p, b) => api(m, p, b, { "x-admin-key": ADMIN });
+const admin = (m, p, b) => api(m, p, b, { cookie: adminCookie });
 
 before(async () => {
   db = openDb(":memory:");
   seed(db);
+  const hash = await hashPassword("rahasia-aman-123");
+  db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)").run(
+    "admin-test",
+    hash,
+    "admin",
+  );
+  db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)").run(
+    "user-test",
+    hash,
+    "user",
+  );
   const app = createApp(db, {
     env: "test",
     corsOrigins: [],
-    adminKey: ADMIN,
+    adminKey: "",
     whatsapp: "628115000957",
     staticDir: null,
   });
@@ -40,6 +51,17 @@ before(async () => {
     server = app.listen(0, r);
   });
   base = `http://127.0.0.1:${server.address().port}/api`;
+
+  const loginAs = async (username) => {
+    const res = await fetch(base + "/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username, password: "rahasia-aman-123" }),
+    });
+    return res.headers.get("set-cookie").split(";")[0];
+  };
+  adminCookie = await loginAs("admin-test");
+  userCookie = await loginAs("user-test");
 });
 after(() => {
   server.close();
@@ -371,30 +393,7 @@ test("validasi reservasi: tanggal lampau, terlalu jauh, jam di luar operasional,
   );
 });
 
-/* ---------------- Kontak, ulasan, newsletter ---------------- */
-test("form kontak tersimpan; validasi email", async () => {
-  const ok = await api("POST", "/contact", {
-    name: "Andi",
-    email: "andi@example.com",
-    subject: "Katering",
-    message: "Apakah terima pesanan katering?",
-  });
-  assert.equal(ok.status, 201);
-  assert.equal(
-    db.prepare("SELECT COUNT(*) n FROM contact_messages").get().n,
-    1,
-  );
-  assert.equal(
-    (
-      await api("POST", "/contact", {
-        name: "Andi",
-        email: "bukan-email",
-        message: "halo halo",
-      })
-    ).status,
-    400,
-  );
-});
+/* ---------------- Ulasan, newsletter ---------------- */
 
 test("ulasan: masuk moderasi, tampil setelah disetujui admin", async () => {
   const post = await api("POST", "/reviews", {
@@ -435,18 +434,14 @@ test("newsletter idempotent", async () => {
 });
 
 /* ---------------- Admin ---------------- */
-test("admin: tanpa / salah kunci -> 401", async () => {
+test("admin: tanpa login -> 401, role user -> 403, role admin -> 200", async () => {
   assert.equal((await api("GET", "/admin/stats")).status, 401);
   assert.equal(
-    (await api("GET", "/admin/stats", null, { "x-admin-key": "salah" })).status,
-    401,
+    (await api("GET", "/admin/stats", null, { cookie: userCookie })).status,
+    403,
   );
   assert.equal(
-    (
-      await api("GET", "/admin/stats", null, {
-        authorization: `Bearer ${ADMIN}`,
-      })
-    ).status,
+    (await api("GET", "/admin/stats", null, { cookie: adminCookie })).status,
     200,
   );
 });
@@ -575,11 +570,10 @@ test("admin: promo, pengaturan (ongkir mempengaruhi total), stats", async () => 
   const s = await admin("GET", "/admin/stats");
   assert.ok(s.body.orders_today > 0 && s.body.revenue_today > 0);
   assert.ok(s.body.top_items.length > 0);
-  assert.equal(s.body.unread_messages, 1);
 });
 
 test("error handling: JSON rusak -> 400, route tak dikenal -> 404 JSON", async () => {
-  const bad = await fetch(base + "/contact", {
+  const bad = await fetch(base + "/newsletter", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: "{oops",

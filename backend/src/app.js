@@ -7,7 +7,6 @@ const fs = require("fs");
 
 const {
   apiLimiter,
-  requireAdmin,
   notFound,
   errorHandler,
 } = require("./middleware");
@@ -92,12 +91,6 @@ function createApp(db, config) {
         }),
       );
     }
-    app.get("/login.html", (_req, res) =>
-      res.sendFile(path.join(root, "login.html")),
-    );
-    app.get(["/", "/index.html"], login.requireLogin, (_req, res) =>
-      res.sendFile(path.join(root, "index.html")),
-    );
     app.get("/login.html", (_req, res) =>
       res.sendFile(path.join(root, "login.html")),
     );

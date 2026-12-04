@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS orders (
   address TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   payment_method TEXT NOT NULL DEFAULT 'cod',
+  payment_status TEXT NOT NULL DEFAULT 'unpaid',
+  payment_ref TEXT NOT NULL DEFAULT '',
   promo_code TEXT,
   subtotal INTEGER NOT NULL,
   discount INTEGER NOT NULL DEFAULT 0,
@@ -154,6 +156,18 @@ function openDb(file) {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+
+  // Tambahkan 2 baris ini agar database yang sudah ada langsung punya kolom pembayaran:
+  try {
+    db.exec(
+      "ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'",
+    );
+  } catch (_) {}
+  try {
+    db.exec(
+      "ALTER TABLE orders ADD COLUMN payment_ref TEXT NOT NULL DEFAULT ''",
+    );
+  } catch (_) {}
 
   // Migrasi aman jika database warban.db lama belum punya kolom role
   const cols = db.prepare("PRAGMA table_info(users)").all();

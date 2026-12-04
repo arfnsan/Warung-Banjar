@@ -48,7 +48,7 @@ test('daftar, validasi akun unik, login, dan logout menjaga akses halaman serta 
     assert.match(login.headers.get('set-cookie'), /HttpOnly/i);
     const me = await fetch(base + '/api/auth/me', { headers: { cookie } });
     assert.equal(me.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(Object.keys(await me.json()).sort(), ['id', 'username']);
+    assert.deepEqual(Object.keys(await me.json()).sort(), ['id', 'role', 'username']);
     assert.equal((await fetch(base + '/', { headers: { cookie } })).status, 200);
     assert.equal((await fetch(base + '/api/menu', { headers: { cookie } })).status, 200);
     assert.equal((await fetch(base + '/api/auth/logout', { method: 'POST', headers: { cookie } })).status, 200);

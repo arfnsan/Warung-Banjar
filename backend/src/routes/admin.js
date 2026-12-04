@@ -149,30 +149,41 @@ module.exports = (db) => {
   });
 
   r.patch(
-    "/reservations/:code",
-    validate(z.object({ status: z.enum(RESV_STATUS) })),
+    "/orders/:code",
+    validate(z.object({ status: z.enum(Object.keys(ORDER_FLOW)) })),
     (req, res) => {
-      const info = db
-        .prepare("UPDATE reservations SET status = ? WHERE code = ?")
-        .run(req.valid.status, req.params.code.toUpperCase());
-      if (!info.changes)
-        throw new HttpError(404, "Reservasi tidak ditemukan.", "not_found");
-      res.json({
-        reservation: db
-          .prepare("SELECT * FROM reservations WHERE code = ?")
-          .get(req.params.code.toUpperCase()),
-      });
+      const o = db
+        .prepare("SELECT * FROM orders WHERE code = ?")
+        .get(req.params.code.toUpperCase());
+      if (!o) throw new HttpError(404, "Pesanan tidak ditemukan.", "not_found");
+      const next = req.valid.status;
+      if (!ORDER_FLOW[o.status].includes(next)) {
+        throw new HttpError(
+          409,
+          `Status tidak bisa diubah dari "${o.status}" ke "${next}". Boleh: ${ORDER_FLOW[o.status].join(", ") || "(final)"}.`,
+          "bad_transition",
+        );
+      }
+      if (next === "delivering" && o.order_type !== "delivery") {
+        throw new HttpError(
+          409,
+          'Pesanan ambil-sendiri tidak punya status "delivering".',
+          "bad_transition",
+        );
+      }
+      db.transaction(() => {
+        db.prepare(
+          "UPDATE orders SET status = ?, updated_at = ? WHERE id = ?",
+        ).run(next, nowIso(), o.id);
+        // batal -> kembalikan kuota promo
+        if (next === "cancelled" && o.promo_code)
+          db.prepare(
+            "UPDATE promos SET used_count = MAX(0, used_count - 1) WHERE code = ?",
+          ).run(o.promo_code);
+      })();
+      res.json({ order: publicOrder(loadOrder(db, o.code)) });
     },
   );
-
-  r.delete("/reservations/:code", (req, res) => {
-    const info = db
-      .prepare("DELETE FROM reservations WHERE code = ?")
-      .run(req.params.code.toUpperCase());
-    if (!info.changes)
-      throw new HttpError(404, "Reservasi tidak ditemukan.", "not_found");
-    res.status(204).end();
-  });
 
   /* ---------- Reservasi ---------- */
   r.get("/reservations", (req, res) => {
@@ -216,7 +227,6 @@ module.exports = (db) => {
     },
   );
 
-  // ---> TAMBAHKAN HAPUS RESERVASI DI SINI <---
   r.delete("/reservations/:code", (req, res) => {
     const info = db
       .prepare("DELETE FROM reservations WHERE code = ?")
@@ -225,23 +235,6 @@ module.exports = (db) => {
       throw new HttpError(404, "Reservasi tidak ditemukan.", "not_found");
     res.status(204).end();
   });
-
-  r.patch(
-    "/reservations/:code",
-    validate(z.object({ status: z.enum(RESV_STATUS) })),
-    (req, res) => {
-      const info = db
-        .prepare("UPDATE reservations SET status = ? WHERE code = ?")
-        .run(req.valid.status, req.params.code.toUpperCase());
-      if (!info.changes)
-        throw new HttpError(404, "Reservasi tidak ditemukan.", "not_found");
-      res.json({
-        reservation: db
-          .prepare("SELECT * FROM reservations WHERE code = ?")
-          .get(req.params.code.toUpperCase()),
-      });
-    },
-  );
 
   /* ---------- Ulasan (moderasi) ---------- */
   r.get("/reviews", (req, res) => {
@@ -550,95 +543,6 @@ module.exports = (db) => {
     if (!info.changes)
       throw new HttpError(404, "User tidak ditemukan.", "not_found");
     res.status(204).end();
-  });
-
-  /* ---------- Analitik & KPI E-Commerce ---------- */
-  r.get('/analytics', (req, res) => {
-    const days = Math.min(90, Math.max(7, parseInt(req.query.days, 10) || 14));
-
-    // 1. Data Transaksi (Extract & Transform: hanya pesanan valid / tidak cancelled)
-    const orderAgg = db.prepare(`
-      SELECT
-        COUNT(*) AS total_orders,
-        COALESCE(SUM(total), 0) AS total_revenue,
-        COUNT(DISTINCT phone) AS unique_customers
-      FROM orders
-      WHERE status != 'cancelled'
-    `).get();
-
-    // 2. Data Pengunjung & Funnel dari Event Tracking
-    const visitors = db.prepare(`
-      SELECT COUNT(DISTINCT session_id) AS n
-      FROM analytics_events
-      WHERE event_name = 'page_view'
-    `).get().n;
-
-    const funnelRows = db.prepare(`
-      SELECT event_name, COUNT(DISTINCT session_id) AS sessions
-      FROM analytics_events
-      GROUP BY event_name
-    `).all();
-    const funnelMap = { page_view: 0, view_item: 0, add_to_cart: 0, purchase: orderAgg.total_orders };
-    for (const row of funnelRows) {
-      if (row.event_name !== 'purchase') funnelMap[row.event_name] = row.sessions;
-    }
-
-    // 3. Perhitungan KPI (CVR, AOV, CLV) sesuai rumus
-    const totalVisitors = Math.max(visitors, orderAgg.total_orders);
-    const cvr = totalVisitors > 0 ? Number(((orderAgg.total_orders / totalVisitors) * 100).toFixed(2)) : 0;
-    const aov = orderAgg.total_orders > 0 ? Math.round(orderAgg.total_revenue / orderAgg.total_orders) : 0;
-    const avgFreq = orderAgg.unique_customers > 0 ? Number((orderAgg.total_orders / orderAgg.unique_customers).toFixed(2)) : 0;
-    const clv = Math.round(aov * avgFreq);
-
-    // 4. Tren Penjualan Harian (untuk Visualisasi Grafik)
-    const dailySales = db.prepare(`
-      SELECT
-        date(created_at, '+8 hours') AS tanggal,
-        COUNT(*) AS transaksi,
-        COALESCE(SUM(total), 0) AS omzet
-      FROM orders
-      WHERE status != 'cancelled'
-        AND date(created_at, '+8 hours') >= date('now', '+8 hours', '-' || ? || ' days')
-      GROUP BY tanggal
-      ORDER BY tanggal ASC
-    `).all(days);
-
-    // 5. Produk Terlaris & Pelanggan Paling Sering Belanja (Analisis Transaksi)
-    const topProducts = db.prepare(`
-      SELECT oi.name, SUM(oi.qty) AS terjual, SUM(oi.price * oi.qty) AS pendapatan
-      FROM order_items oi
-      JOIN orders o ON o.id = oi.order_id
-      WHERE o.status != 'cancelled'
-      GROUP BY oi.name
-      ORDER BY terjual DESC
-      LIMIT 5
-    `).all();
-
-    const topCustomers = db.prepare(`
-      SELECT customer_name, phone, COUNT(*) AS frekuensi, SUM(total) AS total_belanja
-      FROM orders
-      WHERE status != 'cancelled'
-      GROUP BY phone
-      ORDER BY frekuensi DESC, total_belanja DESC
-      LIMIT 5
-    `).all();
-
-    res.json({
-      kpi: {
-        visitors: totalVisitors,
-        total_orders: orderAgg.total_orders,
-        total_revenue: orderAgg.total_revenue,
-        unique_customers: orderAgg.unique_customers,
-        cvr,
-        aov,
-        avg_frequency: avgFreq,
-        clv,
-      },
-      funnel: funnelMap,
-      daily_sales: dailySales,
-      top_products: topProducts,
-      top_customers: topCustomers,
-    });
   });
 
   /* ---------- Analitik & KPI E-Commerce ---------- */

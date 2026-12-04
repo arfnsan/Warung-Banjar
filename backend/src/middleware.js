@@ -1,6 +1,6 @@
 const rateLimit = require('express-rate-limit');
 const { ZodError } = require('zod');
-const { HttpError, safeEqual } = require('./utils');
+const { HttpError } = require('./utils');
 
 // Hanya dipakai di test otomatis. Jangan di-set di production.
 const skip = () => process.env.DISABLE_RATE_LIMIT === '1';
@@ -24,17 +24,6 @@ const apiLimiter = rateLimit({
   skip,
   message: { error: 'rate_limited', message: 'Terlalu banyak permintaan.' },
 });
-
-/** Auth admin sederhana via API key: header "x-admin-key" atau "Authorization: Bearer ..." */
-function requireAdmin(adminKey) {
-  return (req, _res, next) => {
-    if (!adminKey) return next(new HttpError(503, 'Admin API belum diaktifkan (set ADMIN_API_KEY).', 'admin_disabled'));
-    const bearer = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
-    const given = req.get('x-admin-key') || bearer;
-    if (!given || !safeEqual(given, adminKey)) return next(new HttpError(401, 'Kunci admin tidak valid.', 'unauthorized'));
-    next();
-  };
-}
 
 /** Validasi body/query dengan zod, hasil parse ditaruh di req.valid */
 const validate = (schema, source = 'body') => (req, _res, next) => {
@@ -73,4 +62,4 @@ function errorHandler(err, _req, res, _next) {
   res.status(500).json({ error: 'server_error', message: 'Terjadi kesalahan pada server.' });
 }
 
-module.exports = { formLimiter, apiLimiter, requireAdmin, validate, notFound, errorHandler };
+module.exports = { formLimiter, apiLimiter, validate, notFound, errorHandler };

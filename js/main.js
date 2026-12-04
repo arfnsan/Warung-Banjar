@@ -153,7 +153,7 @@ function openMenuPop(card) {
   var price = card.getAttribute("data-price");
   var old = card.getAttribute("data-old");
   var rating = parseFloat(card.getAttribute("data-rating"));
-  var reviews = card.getAttribute("data-reviews");
+  var reviews = card.getAttribute("data-reviews") || card.getAttribute("data-ulasan") || "0";
   var cal = card.getAttribute("data-cal");
   var time = card.getAttribute("data-time");
   var desc = card.getAttribute("data-desc");
@@ -245,8 +245,11 @@ document.getElementById("mpMinus").addEventListener("click", function () {
 
 // Add to cart button
 document.getElementById("mpAddCart").addEventListener("click", function () {
-  var cnt = parseInt(document.getElementById("cartCount").textContent) + mpQty;
-  document.getElementById("cartCount").textContent = cnt;
+  var cartCountEl = document.getElementById("cartCount");
+  if (cartCountEl) {
+    var cnt = (parseInt(cartCountEl.textContent, 10) || 0) + mpQty;
+    cartCountEl.textContent = cnt;
+  }
   this.innerHTML = '<i class="fas fa-check"></i> Added to Cart!';
   this.style.background = "linear-gradient(135deg,var(--green),#1a4a35)";
   var self = this;
@@ -354,22 +357,26 @@ setInterval(function () {
   document.getElementById("cdS").textContent = String(cS).padStart(2, "0");
 }, 1000);
 
-/* â”€â”€ NEWSLETTER â”€â”€ */
-document.getElementById("nlBtn").addEventListener("click", function () {
-  var email = document.getElementById("nlEmail").value;
-  if (email && email.includes("@")) {
-    var btn = this;
-    btn.textContent = "âœ“ Subscribed!";
-    btn.style.background = "#4ade80";
-    btn.style.color = "#222";
-    document.getElementById("nlEmail").value = "";
-    setTimeout(function () {
-      btn.textContent = "Subscribe";
-      btn.style.background = "";
-      btn.style.color = "";
-    }, 3000);
-  }
-});
+/* ── NEWSLETTER ── */
+var nlBtn = document.getElementById("nlBtn");
+var nlInput = document.getElementById("nlSurel") || document.getElementById("nlEmail");
+if (nlBtn && nlInput) {
+  nlBtn.addEventListener("click", function () {
+    var email = nlInput.value;
+    if (email && email.includes("@")) {
+      var btn = this;
+      btn.textContent = "✓ Subscribed!";
+      btn.style.background = "#4ade80";
+      btn.style.color = "#222";
+      nlInput.value = "";
+      setTimeout(function () {
+        btn.textContent = "Subscribe";
+        btn.style.background = "";
+        btn.style.color = "";
+      }, 3000);
+    }
+  });
+}
 
 /*  NUMBER COUNTER ANIMATION*/
 var numAnimated = false;
