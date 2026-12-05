@@ -31,12 +31,12 @@ before(async () => {
   seed(db);
   const hash = await hashPassword("rahasia-aman-123");
   db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)").run(
-    "admin-test",
+    "ADMIN-TEST",
     hash,
     "admin",
   );
   db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)").run(
-    "user-test",
+    "USER-TEST",
     hash,
     "user",
   );
@@ -60,8 +60,8 @@ before(async () => {
     });
     return res.headers.get("set-cookie").split(";")[0];
   };
-  adminCookie = await loginAs("admin-test");
-  userCookie = await loginAs("user-test");
+  adminCookie = await loginAs("ADMIN-TEST");
+  userCookie = await loginAs("USER-TEST");
 });
 after(() => {
   server.close();
@@ -247,6 +247,12 @@ test("validasi pesanan: keranjang kosong, HP salah, alamat wajib untuk antar, me
     ).status,
     400,
   );
+  const longPhone = await api("POST", "/orders", {
+    ...baseOrder(),
+    phone: "08123456789012",
+  });
+  assert.equal(longPhone.status, 400);
+  assert.match(longPhone.body.message, /maksimal 13 digit/i);
   assert.equal(
     (
       await api("POST", "/orders", {
@@ -286,6 +292,70 @@ test("lacak pesanan wajib nomor HP yang cocok", async () => {
     (await api("GET", "/orders/WB-000000-AAAA?phone=081234567890")).status,
     404,
   );
+});
+
+test("pembayaran QRIS & Transfer Bank menghasilkan kode/barcode, konfirmasi, dan verifikasi admin", async () => {
+  const qris = await api("POST", "/orders", {
+    ...baseOrder(),
+    payment_method: "qris",
+  });
+  assert.equal(qris.status, 201);
+  assert.match(qris.body.order.payment_ref, /^QRIS-WB-/);
+  assert.ok(qris.body.order.payment.qr_payload.includes(qris.body.order.code));
+  assert.ok(qris.body.order.payment_expires_at);
+
+  const confirm = await api("POST", `/orders/${qris.body.order.code}/confirm-payment`, {
+    phone: "081234567890",
+  });
+  assert.equal(confirm.status, 200);
+  assert.equal(confirm.body.order.payment_status, "awaiting_verification");
+
+  const paid = await admin("PATCH", `/admin/orders/${qris.body.order.code}/payment`, {
+    payment_status: "paid",
+  });
+  assert.equal(paid.status, 200);
+  assert.equal(paid.body.order.payment_status, "paid");
+
+  const bank = await api("POST", "/orders", {
+    ...baseOrder(),
+    payment_method: "transfer",
+  });
+  assert.equal(bank.status, 201);
+  assert.match(bank.body.order.payment_ref, /^8808\d{10}$/);
+  assert.equal(bank.body.order.payment.account_number, bank.body.order.payment_ref);
+});
+
+test("pesanan QRIS/Transfer otomatis batal jika melewati batas waktu 1 jam", async () => {
+  const created = await api("POST", "/orders", {
+    ...baseOrder(),
+    payment_method: "transfer",
+    promo_code: "WARBAN30",
+  });
+  assert.equal(created.status, 201);
+  const code = created.body.order.code;
+  const usedBefore = db
+    .prepare("SELECT used_count FROM promos WHERE code = 'WARBAN30'")
+    .get().used_count;
+
+  db.prepare("UPDATE orders SET payment_expires_at = ? WHERE code = ?").run(
+    new Date(Date.now() - 60_000).toISOString(),
+    code,
+  );
+
+  const tracked = await api("GET", `/orders/${code}?phone=081234567890`);
+  assert.equal(tracked.status, 200);
+  assert.equal(tracked.body.order.status, "cancelled");
+  assert.equal(tracked.body.order.payment_status, "expired");
+
+  const usedAfter = db
+    .prepare("SELECT used_count FROM promos WHERE code = 'WARBAN30'")
+    .get().used_count;
+  assert.equal(usedAfter, usedBefore - 1);
+
+  const lateConfirm = await api("POST", `/orders/${code}/confirm-payment`, {
+    phone: "081234567890",
+  });
+  assert.equal(lateConfirm.status, 409);
 });
 
 test("honeypot: bot dapat respons sukses tapi tidak ada yang tersimpan", async () => {
@@ -479,6 +549,25 @@ test("admin: alur status pesanan valid & transisi ilegal ditolak", async () => {
   ); // final
 });
 
+test("admin: status ready menghasilkan link WhatsApp ke nomor pelanggan", async () => {
+  const { body } = await api("POST", "/orders", {
+    ...baseOrder(),
+    order_type: "pickup",
+    address: "",
+    items: [{ menu_id: "soto-banjar", qty: 2 }],
+  });
+  const code = body.order.code;
+  await admin("PATCH", `/admin/orders/${code}`, { status: "confirmed" });
+  await admin("PATCH", `/admin/orders/${code}`, { status: "preparing" });
+  const ready = await admin("PATCH", `/admin/orders/${code}`, { status: "ready" });
+  assert.equal(ready.status, 200);
+  assert.match(ready.body.customer_whatsapp_url, /^https:\/\/wa\.me\/6281234567890\?text=/);
+  const decoded = decodeURIComponent(ready.body.customer_whatsapp_url);
+  assert.ok(decoded.includes(code));
+  assert.ok(decoded.includes("Soto Banjar x2"));
+  assert.ok(decoded.includes("Total Harga"));
+});
+
 test("admin: CRUD menu + slug duplikat", async () => {
   const item = {
     name: "Katupat Kandangan",
@@ -570,6 +659,50 @@ test("admin: promo, pengaturan (ongkir mempengaruhi total), stats", async () => 
   const s = await admin("GET", "/admin/stats");
   assert.ok(s.body.orders_today > 0 && s.body.revenue_today > 0);
   assert.ok(s.body.top_items.length > 0);
+});
+
+test("admin: hapus pelanggan di analitik menghapus riwayat order pelanggan tersebut", async () => {
+  const created = await api("POST", "/orders", {
+    ...baseOrder(),
+    customer_name: "Pelanggan Hapus",
+    phone: "081988887777",
+    items: [{ menu_id: "bingka", qty: 1 }],
+  });
+  assert.equal(created.status, 201);
+  const before = await admin("GET", "/admin/analytics");
+  assert.ok(before.body.top_customers.some((c) => c.phone === "6281988887777"));
+
+  const del = await admin("DELETE", "/admin/analytics/customers/6281988887777");
+  assert.equal(del.status, 204);
+
+  const after = await admin("GET", "/admin/analytics");
+  assert.ok(!after.body.top_customers.some((c) => c.phone === "6281988887777"));
+  assert.equal(
+    (await admin("DELETE", "/admin/analytics/customers/6281988887777")).status,
+    404,
+  );
+
+  const ord = await api("POST", "/orders", {
+    ...baseOrder(),
+    items: [{ menu_id: "bingka", qty: 1 }],
+  });
+  assert.equal((await admin("DELETE", `/admin/orders/${ord.body.order.code}`)).status, 204);
+  assert.equal((await admin("DELETE", `/admin/orders/${ord.body.order.code}`)).status, 404);
+
+  const csvRes = await fetch(base + "/admin/analytics/export.csv", {
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(csvRes.status, 200);
+  const csvText = await csvRes.text();
+  assert.ok(csvText.includes("Kode Pesanan"));
+  assert.ok(csvText.includes("Rp"));
+
+  const xlsxRes = await fetch(base + "/admin/analytics/export.xlsx", {
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(xlsxRes.status, 200);
+  const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer());
+  assert.equal(xlsxBuf.slice(0, 2).toString(), "PK");
 });
 
 test("error handling: JSON rusak -> 400, route tak dikenal -> 404 JSON", async () => {

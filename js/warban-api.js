@@ -460,6 +460,12 @@
     ov.classList.add("open");
     document.body.style.overflow = "hidden";
     renderCart();
+    if (cart.length) {
+      var checkoutSub = cart.reduce(function (a, c) {
+        return a + c.price * c.qty;
+      }, 0);
+      trackEvent("begin_checkout", null, checkoutSub);
+    }
   };
   var closeCart = function () {
     ov.classList.remove("open");
@@ -471,6 +477,8 @@
 
   var view = "cart"; // 'cart' | 'done'
   var lastOrder = null;
+  var lastOrderPhone = "";
+  var payTimer = null;
   var submitting = false;
 
   function feeNow() {
@@ -702,10 +710,15 @@
       id: "wbPhone",
       placeholder: "08xxxxxxxxxx",
       type: "tel",
-      maxlength: "20",
+      maxlength: "16",
       autocomplete: "tel",
     });
+    var phoneErr = h("div", {
+      class: "wb-msg err",
+      style: "display:none;margin-top:4px;font-size:.8rem",
+    });
     phone.value = cust.phone || "";
+    bindIndoPhoneGuard(phone, phoneErr);
     var notes = h("textarea", {
       class: "fctrl",
       id: "wbNotes",
@@ -781,6 +794,10 @@
                 });
               else store(CUST_KEY, null); // tidak dicentang -> tidak ada data pribadi yang disimpan
               lastOrder = d;
+              lastOrderPhone = body.phone;
+              if (d && d.order) {
+                trackEvent("purchase", d.order.code, d.order.total);
+              }
               cart = [];
               saveCart();
               promoState = { code: "", discount: 0, msg: "", ok: false };
@@ -802,6 +819,7 @@
       name,
       h("label", { class: "flbl", text: "No. WhatsApp" }),
       phone,
+      phoneErr,
       h("label", { class: "flbl", text: "Jenis pesanan" }),
       typeSel,
       addrBox,
@@ -829,22 +847,200 @@
     }
   }
 
+  function buildQrSvg(text) {
+    var size = 21;
+    var hash = 2166136261;
+    for (var i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    var rects = [];
+    var isFinder = function (r, c) {
+      return (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+    };
+    var finderBit = function (r, c) {
+      var lr = r < 7 ? r : r - (size - 7);
+      var lc = c < 7 ? c : c - (size - 7);
+      if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
+      if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+      return false;
+    };
+    for (var r = 0; r < size; r++) {
+      for (var c = 0; c < size; c++) {
+        var on = false;
+        if (isFinder(r, c)) {
+          on = finderBit(r, c);
+        } else {
+          var v = Math.imul(hash ^ (r * 31 + c * 17), 2654435761) >>> 0;
+          on = (v & 3) !== 0;
+        }
+        if (on) {
+          rects.push('<rect x="' + (c * 8 + 8) + '" y="' + (r * 8 + 8) + '" width="8" height="8" fill="#111"/>');
+        }
+      }
+    }
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 184" width="184" height="184" style="background:#fff;border:1px solid #ddd;border-radius:8px">' + rects.join("") + "</svg>";
+    return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+  }
+
+  function formatCountdown(ms) {
+    var totalSec = Math.max(0, Math.floor(ms / 1000));
+    var m = Math.floor(totalSec / 60);
+    var s = totalSec % 60;
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
   function renderDone() {
+    if (payTimer) {
+      clearInterval(payTimer);
+      payTimer = null;
+    }
     var o = lastOrder.order;
+    var p = o.payment;
+    var isNonCod = o.payment_method === "qris" || o.payment_method === "transfer";
+    var isPaidOrConfirming = o.payment_status === "paid" || o.payment_status === "awaiting_verification";
+    var isExpired = o.status === "cancelled" || o.payment_status === "expired";
+
+    var payBox = null;
+    if (isNonCod && p) {
+      var timerEl = h("div", {
+        style: "font-weight:700;font-size:.9rem;margin-bottom:10px;color:" + (isExpired ? "#dc2626" : isPaidOrConfirming ? "#15803d" : "#b45309"),
+        text: isExpired
+          ? "Waktu pembayaran habis (1 jam) — pesanan dibatalkan"
+          : o.payment_status === "paid"
+            ? "Pembayaran Terverifikasi (Lunas)"
+            : o.payment_status === "awaiting_verification"
+              ? "Konfirmasi Pembayaran Terkirim (Menunggu Verifikasi Admin)"
+              : "Batas waktu pembayaran: " + formatCountdown(new Date(o.payment_expires_at).getTime() - Date.now()),
+      });
+
+      var methodContent = null;
+      if (o.payment_method === "qris") {
+        var qrFallback = buildQrSvg(p.qr_payload || o.payment_ref || o.code);
+        var qrImg = h("img", {
+          src: "https://api.qrserver.com/v1/create-qr-code/?size=184x184&data=" + encodeURIComponent(p.qr_payload || o.code),
+          alt: "QRIS Barcode " + o.code,
+          style: "width:184px;height:184px;border-radius:8px;border:1px solid #ddd;background:#fff;padding:4px;display:block;margin:0 auto 10px",
+          onerror: function () {
+            if (this.src !== qrFallback) this.src = qrFallback;
+          },
+        });
+        methodContent = h(
+          "div",
+          { style: "text-align:center" },
+          h("div", { style: "font-weight:700;font-size:.92rem;margin-bottom:8px", text: "Scan Barcode QRIS untuk Membayar" }),
+          qrImg,
+          h("div", { style: "font-size:.82rem;color:#555", text: "Merchant: " + (p.merchant_name || "Warban") }),
+          h("div", { style: "font-size:.82rem;color:#555;margin-top:2px", text: "Kode Ref: " + (p.reference || o.payment_ref) }),
+          h("div", { style: "font-weight:700;margin-top:4px", text: "Nominal: " + rupiah(o.total) }),
+        );
+      } else if (o.payment_method === "transfer") {
+        methodContent = h(
+          "div",
+          { style: "text-align:left;font-size:.88rem" },
+          h("div", { style: "font-weight:700;margin-bottom:6px", text: "Instruksi Transfer Bank" }),
+          h("div", { text: "Bank: " + (p.bank_name || "BSI Virtual Account") }),
+          h("div", { text: "Atas Nama: " + (p.account_name || "Warung Masakan Banjar") }),
+          h(
+            "div",
+            { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;border:1px dashed #ccc;border-radius:8px;padding:8px 10px;margin:8px 0" },
+            h("span", { style: "font-family:monospace;font-size:1.02rem;font-weight:700;letter-spacing:.5px", text: p.account_number || o.payment_ref }),
+            h("button", {
+              type: "button",
+              class: "wb-btn alt",
+              style: "padding:4px 10px;font-size:.78rem",
+              text: "Salin Kode",
+              onclick: function () {
+                var codeText = p.account_number || o.payment_ref || "";
+                if (navigator.clipboard) navigator.clipboard.writeText(codeText).catch(function () {});
+                toast("Kode transfer disalin: " + codeText, "ok");
+              },
+            }),
+          ),
+          h("div", { style: "font-weight:700", text: "Total Transfer: " + rupiah(o.total) }),
+        );
+      }
+
+      var confirmBtn = !isPaidOrConfirming && !isExpired
+        ? h("button", {
+            type: "button",
+            class: "wb-btn",
+            style: "width:100%;margin-top:10px;background:#198754;color:#fff",
+            text: "Saya Sudah Bayar (Konfirmasi Pembayaran)",
+            onclick: function () {
+              var btn = this;
+              btn.disabled = true;
+              btn.textContent = "Memproses...";
+              api("/orders/" + encodeURIComponent(o.code) + "/confirm-payment", {
+                method: "POST",
+                body: { phone: lastOrderPhone },
+              })
+                .then(function (res) {
+                  lastOrder.order = res.order;
+                  toast(res.message || "Pembayaran dikonfirmasi!", "ok");
+                  renderCart();
+                })
+                .catch(function (err) {
+                  toast(err.message || "Gagal konfirmasi pembayaran.", "err");
+                  btn.disabled = false;
+                  btn.textContent = "Saya Sudah Bayar (Konfirmasi Pembayaran)";
+                });
+            },
+          })
+        : null;
+
+      payBox = h(
+        "div",
+        { style: "background:#f9f5f0;border:1px solid #eadfce;border-radius:12px;padding:12px;margin:12px 0" },
+        timerEl,
+        methodContent,
+        confirmBtn,
+      );
+
+      if (!isPaidOrConfirming && !isExpired && o.payment_expires_at) {
+        var expTime = new Date(o.payment_expires_at).getTime();
+        payTimer = setInterval(function () {
+          var rem = expTime - Date.now();
+          if (rem <= 0) {
+            clearInterval(payTimer);
+            payTimer = null;
+            if (lastOrderPhone) {
+              api("/orders/" + encodeURIComponent(o.code) + "?phone=" + encodeURIComponent(lastOrderPhone))
+                .then(function (res) {
+                  if (res && res.order) {
+                    lastOrder.order = res.order;
+                    renderCart();
+                  }
+                })
+                .catch(function () {});
+            } else {
+              timerEl.textContent = "Waktu pembayaran habis (1 jam) — pesanan dibatalkan";
+              timerEl.style.color = "#dc2626";
+            }
+          } else {
+            timerEl.textContent = "Batas waktu pembayaran: " + formatCountdown(rem);
+          }
+        }, 1000);
+      }
+    }
+
     box.appendChild(
       h(
         "div",
         { class: "wb-ok" },
-        h("div", { style: "font-size:2.4rem", text: "✅" }),
-        h("h3", { text: "Pesanan Diterima!" }),
+        h("div", { style: "font-size:2.4rem", text: isExpired ? "⏰" : "✅" }),
+        h("h3", { text: isExpired ? "Pesanan Dibatalkan" : "Pesanan Diterima!" }),
         h("div", { text: "Kode pesanan Anda:" }),
         h("div", { class: "code", text: o.code }),
         o.total != null
           ? h("div", { text: "Total: " + rupiah(o.total) })
           : null,
+        payBox,
         h("p", {
           style: "font-size:.88rem;color:#666;margin:12px 0",
-          text: "Simpan kode ini. Konfirmasi pesanan lewat WhatsApp agar lebih cepat diproses.",
+          text: isNonCod
+            ? "Selesaikan pembayaran sebelum batas waktu 1 jam agar pesanan tidak otomatis dibatalkan."
+            : "Simpan kode ini. Konfirmasi pesanan lewat WhatsApp agar lebih cepat diproses.",
         }),
         lastOrder.whatsapp_url
           ? h("a", {
@@ -863,6 +1059,10 @@
             class: "wb-btn alt",
             text: "Tutup",
             onclick: function () {
+              if (payTimer) {
+                clearInterval(payTimer);
+                payTimer = null;
+              }
               view = "cart";
               closeCart();
               renderCart();
@@ -1198,6 +1398,44 @@
     return el || null;
   }
 
+  function bindIndoPhoneGuard(inputEl, errEl) {
+    if (!inputEl) return;
+    inputEl.addEventListener("input", function () {
+      var raw = inputEl.value;
+      var cleaned = raw.replace(/[^\d+\-\s]/g, "");
+      if (cleaned !== raw) inputEl.value = cleaned;
+
+      var digits = cleaned.replace(/\D/g, "");
+      var maxDigits = digits.startsWith("62") ? 14 : 13;
+      if (digits.length > maxDigits) {
+        var kept = 0;
+        var trimmed = "";
+        for (var i = 0; i < cleaned.length; i++) {
+          if (/\d/.test(cleaned[i])) {
+            if (kept >= maxDigits) continue;
+            kept++;
+          }
+          trimmed += cleaned[i];
+        }
+        inputEl.value = trimmed;
+        var msg = "Nomor HP terlalu panjang (maksimal 13 digit untuk nomor Indonesia, contoh: 0812xxxxxxxx).";
+        inputEl.setCustomValidity(msg);
+        if (errEl) {
+          errEl.textContent = msg;
+          errEl.style.display = "block";
+        }
+      } else {
+        inputEl.setCustomValidity("");
+        if (errEl) {
+          errEl.textContent = "";
+          errEl.style.display = "none";
+        }
+      }
+    });
+  }
+
+  bindIndoPhoneGuard($("#resPhone"), $("#resPhoneErr"));
+
   function readField(key, el) {
     var text =
       el.tagName === "SELECT" && el.selectedIndex >= 0
@@ -1476,7 +1714,35 @@
     true,
   );
 
-  /* ======================= Event Tracking (Analitik Funnel) ======================= */
+  /* ======================= Event Tracking & GA4 (Analitik Funnel) ======================= */
+  window.dataLayer = window.dataLayer || [];
+  if (typeof window.gtag !== "function") {
+    window.gtag = function () {
+      window.dataLayer.push(arguments);
+    };
+    window.gtag("js", new Date());
+  }
+
+  function initGa4(measurementId) {
+    if (!measurementId || window.__warbanGaInit) return;
+    window.__warbanGaInit = true;
+    var s = document.createElement("script");
+    s.async = true;
+    s.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(measurementId);
+    document.head.appendChild(s);
+    window.gtag("config", measurementId);
+  }
+
+  if (window.WARBAN_GA_ID) {
+    initGa4(window.WARBAN_GA_ID);
+  } else {
+    api("/info")
+      .then(function (info) {
+        if (info && info.ga_measurement_id) initGa4(info.ga_measurement_id);
+      })
+      .catch(function () {});
+  }
+
   var SID_KEY = "warban_analytics_sid";
   var sid = store(SID_KEY);
   if (!sid) {
@@ -1484,6 +1750,12 @@
     store(SID_KEY, sid);
   }
   function trackEvent(eventName, itemSlug, value) {
+    if (typeof window.gtag === "function") {
+      var gaParams = { currency: "IDR", value: value || 0 };
+      if (eventName === "purchase" && itemSlug) gaParams.transaction_id = itemSlug;
+      else if (itemSlug) gaParams.item_id = itemSlug;
+      window.gtag("event", eventName, gaParams);
+    }
     api("/track", {
       method: "POST",
       body: {

@@ -5,7 +5,7 @@ const path = require("path");
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  username TEXT NOT NULL UNIQUE,
+  username TEXT NOT NULL UNIQUE CHECK (username = UPPER(username)),
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user'
 );
@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_method TEXT NOT NULL DEFAULT 'cod',
   payment_status TEXT NOT NULL DEFAULT 'unpaid',
   payment_ref TEXT NOT NULL DEFAULT '',
+  payment_expires_at TEXT,
   promo_code TEXT,
   subtotal INTEGER NOT NULL,
   discount INTEGER NOT NULL DEFAULT 0,
@@ -168,12 +169,19 @@ function openDb(file) {
       "ALTER TABLE orders ADD COLUMN payment_ref TEXT NOT NULL DEFAULT ''",
     );
   } catch (_) {}
+  try {
+    db.exec("ALTER TABLE orders ADD COLUMN payment_expires_at TEXT");
+  } catch (_) {}
 
   // Migrasi aman jika database warban.db lama belum punya kolom role
   const cols = db.prepare("PRAGMA table_info(users)").all();
   if (!cols.some((c) => c.name === "role")) {
     db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
   }
+  // Pastikan semua username yang sudah ada tersimpan dalam huruf besar (UPPERCASE)
+  try {
+    db.exec("UPDATE users SET username = UPPER(username) WHERE username != UPPER(username)");
+  } catch (_) {}
   return db;
 }
 

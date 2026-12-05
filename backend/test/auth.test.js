@@ -33,7 +33,7 @@ test('daftar, validasi akun unik, login, dan logout menjaga akses halaman serta 
       assert.deepEqual(Object.keys(body).sort(), response.status === 201 ? ['message'] : ['error', 'message']);
     }
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
-    const stored = db.prepare('SELECT password_hash FROM users WHERE username = ?').get('tester').password_hash;
+    const stored = db.prepare('SELECT password_hash FROM users WHERE username = ?').get('TESTER').password_hash;
     assert.notEqual(stored, hash); // Salt acak untuk password yang sama.
     assert.equal(await verifyPassword('rahasia-aman-123', stored), true);
     assert.equal((await fetch(base + '/', { redirect: 'manual' })).status, 302);
@@ -48,7 +48,9 @@ test('daftar, validasi akun unik, login, dan logout menjaga akses halaman serta 
     assert.match(login.headers.get('set-cookie'), /HttpOnly/i);
     const me = await fetch(base + '/api/auth/me', { headers: { cookie } });
     assert.equal(me.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(Object.keys(await me.json()).sort(), ['id', 'role', 'username']);
+    const meJson = await me.json();
+    assert.deepEqual(Object.keys(meJson).sort(), ['id', 'role', 'username']);
+    assert.equal(meJson.username, 'TESTER');
     assert.equal((await fetch(base + '/', { headers: { cookie } })).status, 200);
     assert.equal((await fetch(base + '/api/menu', { headers: { cookie } })).status, 200);
     assert.equal((await fetch(base + '/api/auth/logout', { method: 'POST', headers: { cookie } })).status, 200);

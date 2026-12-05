@@ -1079,7 +1079,8 @@
 
                         <div class="col-sm-6">
                            <label class="flbl" for="resPhone">Nomor Telepon *</label>
-                           <input id="resPhone" type="tel" class="fctrl" placeholder="08xx-xxxx-xxxx" required />
+                           <input id="resPhone" type="tel" class="fctrl" placeholder="08xx-xxxx-xxxx" maxlength="16" required />
+                           <div id="resPhoneErr" class="text-danger small mt-1" style="display:none"></div>
                         </div>
 
                         <div class="col-sm-6">

@@ -48,7 +48,7 @@ function normalizePhone(input) {
   if (d.startsWith('+')) d = d.slice(1);
   if (d.startsWith('0')) d = '62' + d.slice(1);
   else if (d.startsWith('8')) d = '62' + d;
-  return /^62\d{8,13}$/.test(d) ? d : null;
+  return /^62\d{8,12}$/.test(d) ? d : null;
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -74,12 +74,6 @@ function withUniqueCode(prefix, fn, tries = 6) {
 
 const rupiah = (n) => 'Rp' + Number(n).toLocaleString('id-ID');
 
-function safeEqual(a, b) {
-  const ha = crypto.createHash('sha256').update(String(a)).digest();
-  const hb = crypto.createHash('sha256').update(String(b)).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
-
 function paginate(query, def = 20, max = 100) {
   const page = Math.max(1, parseInt(query.page, 10) || 1);
   const limit = Math.min(max, Math.max(1, parseInt(query.limit, 10) || def));
@@ -90,5 +84,5 @@ const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => '\\' + c);
 
 module.exports = {
   TZ, HttpError, nowWita, toMinutes, toHHMM, addDays, isValidDate, normalizePhone,
-  genCode, withUniqueCode, rupiah, safeEqual, paginate, likeEscape,
+  genCode, withUniqueCode, rupiah, paginate, likeEscape,
 };

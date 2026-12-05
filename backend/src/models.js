@@ -12,7 +12,7 @@ function createModels(storage) {
   }, { tableName: 'menu_items', timestamps: false });
   const Order = sequelize.define('Order', {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    ...fields('code customer_name phone order_type address notes payment_method promo_code status created_at updated_at', DataTypes.TEXT),
+    ...fields('code customer_name phone order_type address notes payment_method payment_status payment_ref payment_expires_at promo_code status created_at updated_at', DataTypes.TEXT),
     ...fields('subtotal discount delivery_fee total', DataTypes.INTEGER),
   }, { tableName: 'orders', timestamps: false });
   const OrderItem = sequelize.define('OrderItem', {

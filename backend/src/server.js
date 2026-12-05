@@ -10,17 +10,17 @@ const { hashPassword } = require("./auth");
 
   // Buat akun admin default jika belum ada
   const existingAdmin = db
-    .prepare("SELECT id FROM users WHERE username = 'admin'")
+    .prepare("SELECT id FROM users WHERE username = 'ADMIN'")
     .get();
   if (!existingAdmin) {
     const hash = await hashPassword("admin12345");
     db.prepare(
       "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')",
-    ).run("admin", hash);
-    console.log("  Admin default dibuat -> username: admin | pass: admin12345");
+    ).run("ADMIN", hash);
+    console.log("  Admin default dibuat -> username: ADMIN | pass: admin12345");
   } else {
     db.prepare(
-      "UPDATE users SET role = 'admin' WHERE username = 'admin'",
+      "UPDATE users SET role = 'admin' WHERE username = 'ADMIN'",
     ).run();
   }
 

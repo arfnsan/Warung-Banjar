@@ -8,7 +8,7 @@ const { hashPassword } = require('./auth');
 async function main() {
   const rl = readline.createInterface({ input: stdin, output: stdout });
   try {
-    const username = (await rl.question('Username (3-50 karakter): ')).trim();
+    const username = (await rl.question('Username (3-50 karakter): ')).trim().toUpperCase();
     rl.close();
     const hiddenOutput = new Writable({ write(_chunk, _encoding, done) { done(); } });
     const hidden = readline.createInterface({ input: stdin, output: hiddenOutput, terminal: true });

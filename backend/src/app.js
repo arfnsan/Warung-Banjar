@@ -47,7 +47,7 @@ function createApp(db, config) {
       cors({
         origin: config.corsOrigins,
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allowedHeaders: ["Content-Type", "x-admin-key", "Authorization"],
+        allowedHeaders: ["Content-Type", "Authorization"],
         maxAge: 600,
       }),
     );
@@ -71,7 +71,7 @@ function createApp(db, config) {
     res.status(201).json({ ok: true });
   });
 
-  app.use("/api", publicRoutes(db));
+  app.use("/api", publicRoutes(db, config));
   app.use("/api/orders", ordersRoutes(db, config));
   app.use("/api/reservations", reservationRoutes(db));
   app.use("/api", engagementRoutes(db));

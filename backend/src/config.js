@@ -6,11 +6,11 @@ const list = (v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean);
 module.exports = {
   env: process.env.NODE_ENV || 'development',
   redisUrl: process.env.REDIS_URL || '',
+  gaMeasurementId: (process.env.GA_MEASUREMENT_ID || '').trim(),
   port: Number(process.env.PORT) || 3000,
   dbPath: process.env.DB_PATH
     ? path.resolve(process.cwd(), process.env.DB_PATH)
     : path.join(__dirname, '..', 'data', 'warban.db'),
-  adminKey: process.env.ADMIN_API_KEY || '',
   corsOrigins: list(process.env.CORS_ORIGINS),
   whatsapp: (process.env.WHATSAPP_NUMBER || '628115000957').replace(/\D/g, ''),
   staticDir: process.env.STATIC_DIR

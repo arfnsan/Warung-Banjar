@@ -233,7 +233,7 @@
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th>ID</th>
+                            <th>No.</th>
                             <th>Username</th>
                             <th>Status Password</th>
                             <th>Hak Akses (Role)</th>
@@ -257,32 +257,50 @@
                     <small class="text-muted">Alur: Event Tracking &rarr; ETL Database &rarr; Analisis Transaksi &rarr;
                         Visualisasi &rarr; KPI</small>
                 </div>
-                <a href="/api/admin/analytics/export.csv" class="btn btn-sm btn-success">
-                    Download Dataset ETL (.CSV)
-                </a>
+                <div class="d-flex align-items-center gap-2">
+                    <select id="analyticsDays" class="form-select form-select-sm" style="width: auto;" onchange="loadAnalytics()">
+                        <option value="7">7 Hari Terakhir</option>
+                        <option value="14" selected>14 Hari Terakhir</option>
+                        <option value="30">30 Hari Terakhir</option>
+                        <option value="90">90 Hari Terakhir</option>
+                    </select>
+                    <a href="/api/admin/analytics/export.xlsx" class="btn btn-sm btn-success">
+                        Download Laporan Excel (.XLSX)
+                    </a>
+                    <a href="/api/admin/analytics/export.csv" class="btn btn-sm btn-outline-secondary">
+                        Download CSV
+                    </a>
+                </div>
             </div>
 
-            <!-- 3 Kartu KPI Utama (CVR, AOV, CLV) -->
+            <!-- 4 Kartu KPI Utama (CVR, AOV, CLV, Bounce Rate) -->
             <div class="row g-3 mb-4">
-                <div class="col-md-4">
+                <div class="col-md-3 col-6">
                     <div class="card stat-card p-3 h-100 border-start border-4 border-primary">
                         <div class="text-muted small fw-semibold">CVR (Conversion Rate)</div>
                         <div class="fs-3 fw-bold text-primary my-1" id="kpiCvr">0%</div>
                         <div class="small text-muted" id="kpiCvrDetail">0 transaksi dari 0 pengunjung</div>
                     </div>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3 col-6">
                     <div class="card stat-card p-3 h-100 border-start border-4 border-success">
                         <div class="text-muted small fw-semibold">AOV (Average Order Value)</div>
                         <div class="fs-3 fw-bold text-success my-1" id="kpiAov">Rp 0</div>
                         <div class="small text-muted">Rata-rata nilai belanja per transaksi</div>
                     </div>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3 col-6">
                     <div class="card stat-card p-3 h-100 border-start border-4 border-warning">
                         <div class="text-muted small fw-semibold">CLV (Customer Lifetime Value)</div>
                         <div class="fs-3 fw-bold text-dark my-1" id="kpiClv">Rp 0</div>
                         <div class="small text-muted" id="kpiClvDetail">AOV &times; frekuensi beli rata-rata</div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="card stat-card p-3 h-100 border-start border-4 border-danger">
+                        <div class="text-muted small fw-semibold">Bounce Rate</div>
+                        <div class="fs-3 fw-bold text-danger my-1" id="kpiBounceRate">0%</div>
+                        <div class="small text-muted">Pengunjung pergi tanpa aksi lanjutan</div>
                     </div>
                 </div>
             </div>
@@ -291,7 +309,7 @@
             <div class="row g-3 mb-4">
                 <div class="col-lg-7">
                     <div class="card stat-card p-3 h-100">
-                        <h6 class="fw-bold mb-3">Grafik Tren Penjualan Harian (14 Hari Terakhir)</h6>
+                        <h6 class="fw-bold mb-3" id="salesTrendTitle">Grafik Tren Penjualan Harian (14 Hari Terakhir)</h6>
                         <canvas id="salesTrendChart" height="130"></canvas>
                     </div>
                 </div>
@@ -322,6 +340,7 @@
                                         <th>No. Telepon</th>
                                         <th>Frekuensi Beli</th>
                                         <th>Total Belanja</th>
+                                        <th>Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody id="topCustomersBody"></tbody>
@@ -403,12 +422,12 @@
                     tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Belum ada akun terdaftar.</td></tr>';
                     return;
                 }
-                tbody.innerHTML = data.items.map(u => {
+                tbody.innerHTML = data.items.map((u, idx) => {
                     const isAdmin = u.role === 'admin';
                     const nextRole = isAdmin ? 'user' : 'admin';
                     return `
             <tr>
-            <td class="font-monospace">#${esc(u.id)}</td>
+            <td class="font-monospace">${idx + 1}</td>
             <td class="fw-semibold">${esc(u.username)}</td>
             <td><span class="badge bg-light text-dark border">Terenkripsi (scrypt)</span></td>
             <td>
@@ -531,16 +550,30 @@
                     const menuList = (o.items || []).map(i => `${esc(i.name)} (x${i.qty})`).join(', ');
                     let nextStates = ORDER_NEXT[o.status] || [];
                     if (o.order_type !== 'delivery') nextStates = nextStates.filter(s => s !== 'delivering');
+                    const payBadge = o.payment_status === 'paid'
+                        ? '<span class="badge bg-success">paid</span>'
+                        : o.payment_status === 'awaiting_verification'
+                            ? '<span class="badge bg-info text-dark">menunggu verifikasi</span>'
+                            : o.payment_status === 'expired'
+                                ? '<span class="badge bg-danger">expired</span>'
+                                : '<span class="badge bg-warning text-dark">unpaid</span>';
+                    const canVerifyPay = o.payment_method !== 'cod' && o.status !== 'cancelled' && (o.payment_status === 'unpaid' || o.payment_status === 'awaiting_verification');
                     return `
                 <tr>
                 <td class="fw-bold font-monospace">${esc(o.code)}</td>
                 <td><strong>${esc(o.customer_name)}</strong><br><span class="small text-muted">${esc(o.phone)}</span></td>
                 <td><span class="badge bg-secondary">${esc(o.order_type)}</span><div class="small text-muted mt-1">${esc(o.address || 'Ambil di tempat')}</div></td>
                 <td class="small" style="max-width: 220px;">${menuList}</td>
-                <td class="fw-semibold">${rupiah(o.total)}</td>
+                <td class="fw-semibold">
+                    ${rupiah(o.total)}
+                    <div class="small mt-1"><span class="badge bg-light text-dark border">${esc(o.payment_method)}</span> ${payBadge}</div>
+                    ${o.payment_ref ? `<div class="small text-muted font-monospace mt-1">${esc(o.payment_ref)}</div>` : ''}
+                </td>
                 <td><span class="badge-status st-${esc(o.status)}">${esc(o.status)}</span></td>
                 <td>
-                    <div class="btn-group btn-group-sm">
+                    <div class="btn-group btn-group-sm flex-wrap">
+                    ${canVerifyPay ? `<button class="btn btn-success" onclick="verifyPayment('${esc(o.code)}')">Verifikasi Bayar</button>` : ''}
+                    ${o.status === 'ready' && o.customer_whatsapp_url ? `<a class="btn btn-success" href="${esc(o.customer_whatsapp_url)}" target="_blank" rel="noopener">Kirim WA</a>` : ''}
                     ${nextStates.map(st => `<button class="btn btn-outline-primary" onclick="updateOrder('${esc(o.code)}','${st}')">${st}</button>`).join('')}
                     <button class="btn btn-danger" onclick="deleteOrder('${esc(o.code)}')">Hapus</button>
                     </div>
@@ -554,15 +587,37 @@
         }
 
         async function updateOrder(code, status) {
-            if (!confirm(`Ubah status pesanan ${code} menjadi "${status}"?`)) return;
+            const msg = status === 'ready'
+                ? `Ubah status pesanan ${code} menjadi "ready" dan kirim notifikasi WhatsApp ke pelanggan?`
+                : `Ubah status pesanan ${code} menjadi "${status}"?`;
+            if (!confirm(msg)) return;
             try {
-                await apiFetch(`/orders/${encodeURIComponent(code)}`, {
+                const res = await apiFetch(`/orders/${encodeURIComponent(code)}`, {
                     method: 'PATCH',
                     body: JSON.stringify({ status })
                 });
+                if (status === 'ready' && res && res.customer_whatsapp_url) {
+                    const waWin = window.open(res.customer_whatsapp_url, '_blank', 'noopener');
+                    if (!waWin) {
+                        alert('Pop-up diblokir browser. Gunakan tombol "Kirim WA" pada baris pesanan untuk mengirim pesan WhatsApp.');
+                    }
+                }
                 refreshAll();
             } catch (err) {
                 alert('Gagal mengubah status pesanan: ' + err.message);
+            }
+        }
+
+        async function verifyPayment(code) {
+            if (!confirm(`Tandai pembayaran pesanan ${code} sebagai LUNAS (paid)?`)) return;
+            try {
+                await apiFetch(`/orders/${encodeURIComponent(code)}/payment`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ payment_status: 'paid' })
+                });
+                refreshAll();
+            } catch (err) {
+                alert('Gagal memverifikasi pembayaran: ' + err.message);
             }
         }
 
@@ -594,7 +649,10 @@
 
         async function loadAnalytics() {
             try {
-                const data = await apiFetch('/analytics?days=14');
+                const days = Number(document.getElementById('analyticsDays')?.value || 14);
+                const titleEl = document.getElementById('salesTrendTitle');
+                if (titleEl) titleEl.textContent = `Grafik Tren Penjualan Harian (${days} Hari Terakhir)`;
+                const data = await apiFetch(`/analytics?days=${days}`);
                 if (!data) return;
 
                 // KPI Cards
@@ -603,6 +661,7 @@
                 document.getElementById('kpiAov').textContent = rupiah(data.kpi.aov);
                 document.getElementById('kpiClv').textContent = rupiah(data.kpi.clv);
                 document.getElementById('kpiClvDetail').textContent = `Frekuensi rata-rata ${data.kpi.avg_frequency}x per pelanggan`;
+                document.getElementById('kpiBounceRate').textContent = (data.kpi.bounce_rate ?? 0) + '%';
 
                 // Funnel List
                 const f = data.funnel;
@@ -610,7 +669,8 @@
                     <li class="list-group-item d-flex justify-content-between"><span>1. Kunjungan Website (Page View)</span><strong>${f.page_view} sesi</strong></li>
                     <li class="list-group-item d-flex justify-content-between"><span>2. Lihat Detail Produk (View Item)</span><strong>${f.view_item} sesi</strong></li>
                     <li class="list-group-item d-flex justify-content-between"><span>3. Tambah ke Keranjang (Add to Cart)</span><strong>${f.add_to_cart} sesi</strong></li>
-                    <li class="list-group-item d-flex justify-content-between text-success"><span>4. Transaksi Selesai (Purchase)</span><strong>${f.purchase} order</strong></li>
+                    <li class="list-group-item d-flex justify-content-between"><span>4. Mulai Checkout (Begin Checkout)</span><strong>${f.begin_checkout ?? 0} sesi</strong></li>
+                    <li class="list-group-item d-flex justify-content-between text-success"><span>5. Transaksi Selesai (Purchase)</span><strong>${f.purchase} order</strong></li>
                 `;
 
                 // Top Customers Table
@@ -622,9 +682,10 @@
                     <td>${esc(c.phone)}</td>
                     <td><span class="badge bg-primary">${c.frekuensi}x order</span></td>
                     <td class="fw-semibold">${rupiah(c.total_belanja)}</td>
+                    <td><button class="btn btn-sm btn-danger" onclick="deleteTopCustomer('${esc(c.phone)}', '${esc(c.customer_name)}')">Hapus</button></td>
                 </tr>
                 `).join('')
-                    : '<tr><td colspan="4" class="text-center text-muted py-3">Belum ada data transaksi.</td></tr>';
+                    : '<tr><td colspan="5" class="text-center text-muted py-3">Belum ada data transaksi.</td></tr>';
 
                 // Line Chart: Tren Penjualan
                 const ctxTrend = document.getElementById('salesTrendChart');
@@ -665,6 +726,16 @@
             }
         }
 
+        async function deleteTopCustomer(phone, name) {
+            if (!confirm(`Yakin ingin menghapus semua riwayat pesanan pelanggan "${name}" (${phone})?`)) return;
+            try {
+                await apiFetch(`/analytics/customers/${encodeURIComponent(phone)}`, { method: 'DELETE' });
+                refreshAll();
+            } catch (err) {
+                alert('Gagal menghapus data pelanggan: ' + err.message);
+            }
+        }
+
         async function deleteResv(code) {
             if (!confirm(`Yakin ingin menghapus permanen data reservasi ${code}?`)) return;
             try {
@@ -690,6 +761,9 @@
             loadReservations();
             loadOrders();
             loadUsers();
+            if (!document.getElementById('analyticsSection').classList.contains('d-none')) {
+                loadAnalytics();
+            }
         }
 
         refreshAll();

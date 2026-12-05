@@ -407,7 +407,7 @@
             <div class="input-wrap">
               <i class="fas fa-user field-icon" aria-hidden="true"></i>
               <input id="username" name="username" type="text" autocomplete="username" placeholder="Masukkan username"
-                minlength="3" maxlength="50" required>
+                minlength="3" maxlength="50" style="text-transform: uppercase" required>
             </div>
           </div>
 
@@ -457,6 +457,11 @@
     const button = document.getElementById('submit-auth');
     const toggle = document.getElementById('auth-toggle');
     const usernameInput = document.getElementById('username');
+    usernameInput.addEventListener('input', () => {
+      const pos = usernameInput.selectionStart;
+      usernameInput.value = usernameInput.value.toUpperCase();
+      if (pos !== null) usernameInput.setSelectionRange(pos, pos);
+    });
     const password = document.getElementById('password');
     const confirmation = document.getElementById('confirm-password');
     let registering = false;

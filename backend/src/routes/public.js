@@ -48,7 +48,7 @@ const menuQuery = z.object({
   log: z.enum(['0', '1']).optional(), // 1 = catat kata kunci untuk "Paling banyak dicari"
 });
 
-module.exports = (db) => {
+module.exports = (db, config = {}) => {
   const r = express.Router();
 
   r.get('/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));
@@ -67,6 +67,7 @@ module.exports = (db) => {
       free_delivery_min: s.free_delivery_min,
       min_order: s.min_order,
       reservation: { max_guests: s.reservation_max_guests, max_days_ahead: s.reservation_max_days_ahead },
+      ga_measurement_id: config.gaMeasurementId || '',
     });
   });
 

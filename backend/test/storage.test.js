@@ -22,7 +22,7 @@ test('ORM, parameterized lookup, WAL backup and restore preserve records and pas
     assert.ok(product.price > 0);
     assert.equal(await models.Product.findOne({ where: { slug: "' OR 1=1 --" } }), null);
     const hash = await hashPassword('test-password-123');
-    db.prepare('INSERT INTO users(username,password_hash) VALUES(?,?)').run('backup-user', hash);
+    db.prepare('INSERT INTO users(username,password_hash) VALUES(?,?)').run('BACKUP-USER', hash);
     db.prepare("INSERT INTO orders(code,customer_name,phone,order_type,subtotal,total) VALUES('WB-TEST','Test','628123456789','pickup',25000,25000)").run();
     const order = await models.Order.findOne({ where: { code: 'WB-TEST' } });
     await models.OrderItem.create({ order_id: order.id, menu_item_id: product.id, name: product.name, price: 25000, qty: 1 });
