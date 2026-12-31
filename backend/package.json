@@ -25,6 +25,7 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.0.0",
     "helmet": "^8.1.0",
+    "pg": "^8.23.1",
     "redis": "^6.4.0",
     "sequelize": "^6.37.8",
     "sqlite3": "^6.0.1",

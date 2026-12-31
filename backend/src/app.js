@@ -26,8 +26,9 @@ const { createModels } = require("./models");
  */
 function createApp(db, config) {
   const app = express();
-  app.locals.models = db.name !== ":memory:" ? createModels(db.name) : null;
-  app.locals.productCache = productCache(db, config.redisUrl);
+  app.locals.models =
+    !db.isPg && db.name && db.name !== ":memory:" ? createModels(db.name) : null;
+  app.locals.productCache = !db.isPg ? productCache(db, config.redisUrl) : null;
   app.disable("x-powered-by");
   app.set("trust proxy", 1); // di belakang Nginx/Cloudflare/Railway dsb, agar rate-limit membaca IP asli
 
@@ -59,16 +60,21 @@ function createApp(db, config) {
   if (config.staticDir) app.use("/api", login.requireLogin);
 
   // Endpoint Event Tracking (GA4-style Funnel)
-  app.post('/api/track', (req, res) => {
-    const { session_id, event_name, item_slug, value } = req.body || {};
-    const allowed = ['page_view', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase'];
-    if (!session_id || !allowed.includes(event_name)) {
-      return res.status(400).json({ ok: false });
+  app.post('/api/track', async (req, res, next) => {
+    try {
+      const { session_id, event_name, item_slug, value } = req.body || {};
+      const allowed = ['page_view', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase'];
+      if (!session_id || !allowed.includes(event_name)) {
+        return res.status(400).json({ ok: false });
+      }
+      await db.run(
+        'INSERT INTO analytics_events (session_id, event_name, item_slug, value) VALUES (?, ?, ?, ?)',
+        String(session_id).slice(0, 64), event_name, item_slug ? String(item_slug).slice(0, 80) : null, Number(value) || 0,
+      );
+      res.status(201).json({ ok: true });
+    } catch (err) {
+      next(err);
     }
-    db.prepare(
-      'INSERT INTO analytics_events (session_id, event_name, item_slug, value) VALUES (?, ?, ?, ?)'
-    ).run(String(session_id).slice(0, 64), event_name, item_slug ? String(item_slug).slice(0, 80) : null, Number(value) || 0);
-    res.status(201).json({ ok: true });
   });
 
   app.use("/api", publicRoutes(db, config));

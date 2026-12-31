@@ -2,7 +2,7 @@ const express = require("express");
 const ExcelJS = require("exceljs");
 const { z } = require("zod");
 const { getSettings, DEFAULT_SETTINGS } = require("../db");
-const { HttpError, nowWita, paginate, isValidDate, rupiah } = require("../utils");
+const { HttpError, nowWita, addDays, paginate, isValidDate, rupiah, isUniqueError } = require("../utils");
 const { validate } = require("../middleware");
 const { loadOrder, publicOrder, expireOverdueOrders, customerReadyWhatsappUrl } = require("./orders");
 
@@ -75,47 +75,50 @@ const idParam = (req) => {
 module.exports = (db) => {
   const r = express.Router();
   const nowIso = () => new Date().toISOString();
+  const witaDateExpr = (col = "created_at") =>
+    db.isPg
+      ? `to_char(${col}::timestamptz AT TIME ZONE 'Asia/Makassar', 'YYYY-MM-DD')`
+      : `date(${col},'+8 hours')`;
+  const witaDateTimeExpr = (col = "created_at") =>
+    db.isPg
+      ? `to_char(${col}::timestamptz AT TIME ZONE 'Asia/Makassar', 'YYYY-MM-DD HH24:MI:SS')`
+      : `datetime(${col}, '+8 hours')`;
 
   /* ---------- Dashboard ---------- */
-  r.get("/stats", (_req, res) => {
-    expireOverdueOrders(db);
+  r.get("/stats", async (_req, res) => {
+    await expireOverdueOrders(db);
     const today = nowWita().date;
-    // created_at tersimpan UTC; WITA = UTC+8 -> pakai modifier '+8 hours'
-    const q = (sql, ...p) => db.prepare(sql).get(...p);
-    const todayOrders = q(
-      `SELECT COUNT(*) n, COALESCE(SUM(total),0) revenue FROM orders
-      WHERE status != 'cancelled' AND date(created_at,'+8 hours') = ?`,
+    const todayOrders = await db.get(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS revenue FROM orders
+      WHERE status != 'cancelled' AND ${witaDateExpr()} = ?`,
       today,
     );
     res.json({
       today,
       orders_today: todayOrders.n,
       revenue_today: todayOrders.revenue,
-      pending_orders: q(
-        "SELECT COUNT(*) n FROM orders WHERE status = 'pending'",
-      ).n,
-      reservations_today: q(
-        "SELECT COUNT(*) n FROM reservations WHERE date = ? AND status IN ('pending','confirmed')",
-        today,
-      ).n,
-      pending_reservations: q(
-        "SELECT COUNT(*) n FROM reservations WHERE status = 'pending'",
-      ).n,
-      pending_reviews: q("SELECT COUNT(*) n FROM reviews WHERE is_approved = 0")
-        .n,
-      subscribers: q("SELECT COUNT(*) n FROM newsletter_subscribers").n,
-      top_items: db
-        .prepare(
-          `SELECT name, SUM(qty) sold FROM order_items oi JOIN orders o ON o.id = oi.order_id
-        WHERE o.status != 'cancelled' GROUP BY name ORDER BY sold DESC LIMIT 5`,
+      pending_orders: (await db.get("SELECT COUNT(*) AS n FROM orders WHERE status = 'pending'")).n,
+      reservations_today: (
+        await db.get(
+          "SELECT COUNT(*) AS n FROM reservations WHERE date = ? AND status IN ('pending','confirmed')",
+          today,
         )
-        .all(),
+      ).n,
+      pending_reservations: (
+        await db.get("SELECT COUNT(*) AS n FROM reservations WHERE status = 'pending'")
+      ).n,
+      pending_reviews: (await db.get("SELECT COUNT(*) AS n FROM reviews WHERE is_approved = 0")).n,
+      subscribers: (await db.get("SELECT COUNT(*) AS n FROM newsletter_subscribers")).n,
+      top_items: await db.all(
+        `SELECT name, SUM(qty) AS sold FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        WHERE o.status != 'cancelled' GROUP BY name ORDER BY sold DESC LIMIT 5`,
+      ),
     });
   });
 
   /* ---------- Pesanan ---------- */
-  r.get("/orders", (req, res) => {
-    expireOverdueOrders(db);
+  r.get("/orders", async (req, res) => {
+    await expireOverdueOrders(db);
     const { page, limit, offset } = paginate(req.query);
     const where = [];
     const p = [];
@@ -124,37 +127,36 @@ module.exports = (db) => {
       p.push(String(req.query.status));
     }
     if (req.query.date && isValidDate(String(req.query.date))) {
-      where.push("date(created_at,'+8 hours') = ?");
+      where.push(`${witaDateExpr()} = ?`);
       p.push(String(req.query.date));
     }
     const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
-    const total = db.prepare(`SELECT COUNT(*) n FROM orders ${w}`).get(...p).n;
-    const rows = db
-      .prepare(
-        `SELECT * FROM orders ${w} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(...p, limit, offset);
-    const itemsStmt = db.prepare(
-      "SELECT name, price, qty FROM order_items WHERE order_id = ?",
-    );
-    res.json({
-      page,
+    const total = (await db.get(`SELECT COUNT(*) AS n FROM orders ${w}`, ...p)).n;
+    const rows = await db.all(
+      `SELECT * FROM orders ${w} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+      ...p,
       limit,
-      total,
-      items: rows.map((o) => {
-        const items = itemsStmt.all(o.id);
+      offset,
+    );
+    const items = await Promise.all(
+      rows.map(async (o) => {
+        const orderItems = await db.all(
+          "SELECT name, price, qty FROM order_items WHERE order_id = ?",
+          o.id,
+        );
         return {
           ...o,
-          items,
-          customer_whatsapp_url: o.status === "ready" ? customerReadyWhatsappUrl({ ...o, items }) : null,
+          items: orderItems,
+          customer_whatsapp_url: o.status === "ready" ? customerReadyWhatsappUrl({ ...o, items: orderItems }) : null,
         };
       }),
-    });
+    );
+    res.json({ page, limit, total, items });
   });
 
-  r.get("/orders/:code", (req, res) => {
-    expireOverdueOrders(db);
-    const o = loadOrder(db, req.params.code.toUpperCase());
+  r.get("/orders/:code", async (req, res) => {
+    await expireOverdueOrders(db);
+    const o = await loadOrder(db, req.params.code.toUpperCase());
     if (!o) throw new HttpError(404, "Pesanan tidak ditemukan.", "not_found");
     res.json({ order: { ...publicOrder(o), phone: o.phone } });
   });
@@ -162,10 +164,11 @@ module.exports = (db) => {
   r.patch(
     "/orders/:code",
     validate(z.object({ status: z.enum(Object.keys(ORDER_FLOW)) })),
-    (req, res) => {
-      const o = db
-        .prepare("SELECT * FROM orders WHERE code = ?")
-        .get(req.params.code.toUpperCase());
+    async (req, res) => {
+      const o = await db.get(
+        "SELECT * FROM orders WHERE code = ?",
+        req.params.code.toUpperCase(),
+      );
       if (!o) throw new HttpError(404, "Pesanan tidak ditemukan.", "not_found");
       const next = req.valid.status;
       if (!ORDER_FLOW[o.status].includes(next)) {
@@ -182,17 +185,22 @@ module.exports = (db) => {
           "bad_transition",
         );
       }
-      db.transaction(() => {
-        db.prepare(
+      await db.tx(async (tx) => {
+        await tx.run(
           "UPDATE orders SET status = ?, updated_at = ? WHERE id = ?",
-        ).run(next, nowIso(), o.id);
+          next,
+          nowIso(),
+          o.id,
+        );
         // batal -> kembalikan kuota promo
-        if (next === "cancelled" && o.promo_code)
-          db.prepare(
-            "UPDATE promos SET used_count = MAX(0, used_count - 1) WHERE code = ?",
-          ).run(o.promo_code);
-      })();
-      const updated = loadOrder(db, o.code);
+        if (next === "cancelled" && o.promo_code) {
+          await tx.run(
+            "UPDATE promos SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END WHERE code = ?",
+            o.promo_code,
+          );
+        }
+      });
+      const updated = await loadOrder(db, o.code);
       res.json({
         order: publicOrder(updated),
         customer_whatsapp_url: next === "ready" ? customerReadyWhatsappUrl(updated) : null,
@@ -203,32 +211,39 @@ module.exports = (db) => {
   r.patch(
     "/orders/:code/payment",
     validate(z.object({ payment_status: z.enum(["unpaid", "awaiting_verification", "paid", "expired"]) })),
-    (req, res) => {
-      expireOverdueOrders(db);
+    async (req, res) => {
+      await expireOverdueOrders(db);
       const code = req.params.code.toUpperCase();
-      const o = db.prepare("SELECT * FROM orders WHERE code = ?").get(code);
+      const o = await db.get("SELECT * FROM orders WHERE code = ?", code);
       if (!o) throw new HttpError(404, "Pesanan tidak ditemukan.", "not_found");
-      db.prepare("UPDATE orders SET payment_status = ?, updated_at = ? WHERE id = ?")
-        .run(req.valid.payment_status, nowIso(), o.id);
-      res.json({ order: publicOrder(loadOrder(db, code)) });
+      await db.run(
+        "UPDATE orders SET payment_status = ?, updated_at = ? WHERE id = ?",
+        req.valid.payment_status,
+        nowIso(),
+        o.id,
+      );
+      res.json({ order: publicOrder(await loadOrder(db, code)) });
     },
   );
 
-  r.delete("/orders/:code", (req, res) => {
+  r.delete("/orders/:code", async (req, res) => {
     const code = req.params.code.toUpperCase();
-    const o = db.prepare("SELECT id, status, promo_code FROM orders WHERE code = ?").get(code);
+    const o = await db.get("SELECT id, status, promo_code FROM orders WHERE code = ?", code);
     if (!o) throw new HttpError(404, "Pesanan tidak ditemukan.", "not_found");
-    db.transaction(() => {
+    await db.tx(async (tx) => {
       if (o.status !== "cancelled" && o.promo_code) {
-        db.prepare("UPDATE promos SET used_count = MAX(0, used_count - 1) WHERE code = ?").run(o.promo_code);
+        await tx.run(
+          "UPDATE promos SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END WHERE code = ?",
+          o.promo_code,
+        );
       }
-      db.prepare("DELETE FROM orders WHERE id = ?").run(o.id);
-    })();
+      await tx.run("DELETE FROM orders WHERE id = ?", o.id);
+    });
     res.status(204).end();
   });
 
   /* ---------- Reservasi ---------- */
-  r.get("/reservations", (req, res) => {
+  r.get("/reservations", async (req, res) => {
     const { page, limit, offset } = paginate(req.query);
     const where = [];
     const p = [];
@@ -241,45 +256,48 @@ module.exports = (db) => {
       p.push(String(req.query.status));
     }
     const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
-    const total = db
-      .prepare(`SELECT COUNT(*) n FROM reservations ${w}`)
-      .get(...p).n;
-    const items = db
-      .prepare(
-        `SELECT * FROM reservations ${w} ORDER BY date DESC, time DESC LIMIT ? OFFSET ?`,
-      )
-      .all(...p, limit, offset);
+    const total = (await db.get(`SELECT COUNT(*) AS n FROM reservations ${w}`, ...p)).n;
+    const items = await db.all(
+      `SELECT * FROM reservations ${w} ORDER BY date DESC, time DESC LIMIT ? OFFSET ?`,
+      ...p,
+      limit,
+      offset,
+    );
     res.json({ page, limit, total, items });
   });
 
   r.patch(
     "/reservations/:code",
     validate(z.object({ status: z.enum(RESV_STATUS) })),
-    (req, res) => {
-      const info = db
-        .prepare("UPDATE reservations SET status = ? WHERE code = ?")
-        .run(req.valid.status, req.params.code.toUpperCase());
+    async (req, res) => {
+      const info = await db.run(
+        "UPDATE reservations SET status = ? WHERE code = ?",
+        req.valid.status,
+        req.params.code.toUpperCase(),
+      );
       if (!info.changes)
         throw new HttpError(404, "Reservasi tidak ditemukan.", "not_found");
       res.json({
-        reservation: db
-          .prepare("SELECT * FROM reservations WHERE code = ?")
-          .get(req.params.code.toUpperCase()),
+        reservation: await db.get(
+          "SELECT * FROM reservations WHERE code = ?",
+          req.params.code.toUpperCase(),
+        ),
       });
     },
   );
 
-  r.delete("/reservations/:code", (req, res) => {
-    const info = db
-      .prepare("DELETE FROM reservations WHERE code = ?")
-      .run(req.params.code.toUpperCase());
+  r.delete("/reservations/:code", async (req, res) => {
+    const info = await db.run(
+      "DELETE FROM reservations WHERE code = ?",
+      req.params.code.toUpperCase(),
+    );
     if (!info.changes)
       throw new HttpError(404, "Reservasi tidak ditemukan.", "not_found");
     res.status(204).end();
   });
 
   /* ---------- Ulasan (moderasi) ---------- */
-  r.get("/reviews", (req, res) => {
+  r.get("/reviews", async (req, res) => {
     const { page, limit, offset } = paginate(req.query);
     const w =
       req.query.approved === "0"
@@ -287,74 +305,75 @@ module.exports = (db) => {
         : req.query.approved === "1"
           ? "WHERE is_approved = 1"
           : "";
-    const total = db.prepare(`SELECT COUNT(*) n FROM reviews ${w}`).get().n;
-    const items = db
-      .prepare(
-        `SELECT * FROM reviews ${w} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(limit, offset);
+    const total = (await db.get(`SELECT COUNT(*) AS n FROM reviews ${w}`)).n;
+    const items = await db.all(
+      `SELECT * FROM reviews ${w} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+      limit,
+      offset,
+    );
     res.json({ page, limit, total, items });
   });
   r.patch(
     "/reviews/:id",
     validate(z.object({ is_approved: z.boolean() })),
-    (req, res) => {
-      const info = db
-        .prepare("UPDATE reviews SET is_approved = ? WHERE id = ?")
-        .run(req.valid.is_approved ? 1 : 0, idParam(req));
+    async (req, res) => {
+      const info = await db.run(
+        "UPDATE reviews SET is_approved = ? WHERE id = ?",
+        req.valid.is_approved ? 1 : 0,
+        idParam(req),
+      );
       if (!info.changes)
         throw new HttpError(404, "Ulasan tidak ditemukan.", "not_found");
       res.json({ ok: true });
     },
   );
-  r.delete("/reviews/:id", (req, res) => {
-    const info = db
-      .prepare("DELETE FROM reviews WHERE id = ?")
-      .run(idParam(req));
+  r.delete("/reviews/:id", async (req, res) => {
+    const info = await db.run(
+      "DELETE FROM reviews WHERE id = ?",
+      idParam(req),
+    );
     if (!info.changes)
       throw new HttpError(404, "Ulasan tidak ditemukan.", "not_found");
     res.status(204).end();
   });
 
   /* ---------- Menu (CRUD) ---------- */
-  const catId = (slug) => {
-    const c = db.prepare("SELECT id FROM categories WHERE slug = ?").get(slug);
+  const catId = async (slug) => {
+    const c = await db.get("SELECT id FROM categories WHERE slug = ?", slug);
     if (!c)
       throw new HttpError(400, `Kategori "${slug}" tidak ada.`, "bad_category");
     return c.id;
   };
-  const menuParams = (b) => ({
-    slug: b.slug,
-    category_id: catId(b.category),
-    name: b.name,
-    short: b.short_desc,
-    desc: b.description,
-    price: b.price,
-    old: b.old_price ?? null,
-    img: b.image ?? null,
-    cal: b.calories ?? null,
-    time: b.prep_minutes ?? null,
-    tags: JSON.stringify(b.tags),
-    badge: b.badge || null,
-    style: b.badge_style || null,
-    avail: b.is_available ? 1 : 0,
-  });
-  const dupGuard = (fn) => {
+  const menuValues = async (b) => [
+    b.slug,
+    await catId(b.category),
+    b.name,
+    b.short_desc,
+    b.description,
+    b.price,
+    b.old_price ?? null,
+    b.image ?? null,
+    b.calories ?? null,
+    b.prep_minutes ?? null,
+    JSON.stringify(b.tags),
+    b.badge || null,
+    b.badge_style || null,
+    b.is_available ? 1 : 0,
+  ];
+  const dupGuard = async (fn) => {
     try {
-      return fn();
+      return await fn();
     } catch (e) {
-      if (/UNIQUE/i.test(e.message))
+      if (isUniqueError(e))
         throw new HttpError(409, "Slug sudah dipakai menu lain.", "duplicate");
       throw e;
     }
   };
 
-  r.get("/menu", (_req, res) => {
-    const rows = db
-      .prepare(
-        `SELECT m.*, c.slug category FROM menu_items m JOIN categories c ON c.id = m.category_id ORDER BY m.sort, m.id`,
-      )
-      .all();
+  r.get("/menu", async (_req, res) => {
+    const rows = await db.all(
+      `SELECT m.*, c.slug AS category FROM menu_items m JOIN categories c ON c.id = m.category_id ORDER BY m.sort, m.id`,
+    );
     res.json({
       items: rows.map((m) => ({
         ...m,
@@ -364,32 +383,30 @@ module.exports = (db) => {
     });
   });
 
-  r.post("/menu", validate(menuBody), (req, res) => {
-    const p = menuParams(req.valid);
-    const id = dupGuard(
-      () =>
-        db
-          .prepare(
-            `INSERT INTO menu_items
-      (slug,category_id,name,short_desc,description,price,old_price,image,calories,prep_minutes,tags,badge,badge_style,is_available,sort)
-      VALUES (@slug,@category_id,@name,@short,@desc,@price,@old,@img,@cal,@time,@tags,@badge,@style,@avail,
-        (SELECT COALESCE(MAX(sort),0)+1 FROM menu_items))`,
-          )
-          .run(p).lastInsertRowid,
+  r.post("/menu", validate(menuBody), async (req, res) => {
+    const vals = await menuValues(req.valid);
+    const id = await dupGuard(() =>
+      db.insertId(
+        `INSERT INTO menu_items
+        (slug,category_id,name,short_desc,description,price,old_price,image,calories,prep_minutes,tags,badge,badge_style,is_available,sort)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort),0)+1 FROM menu_items))`,
+        ...vals,
+      ),
     );
-    res.status(201).json({ id: Number(id) });
+    res.status(201).json({ id });
   });
 
-  r.put("/menu/:id", validate(menuBody), (req, res) => {
-    const p = { ...menuParams(req.valid), id: idParam(req) };
-    const info = dupGuard(() =>
-      db
-        .prepare(
-          `UPDATE menu_items SET slug=@slug, category_id=@category_id, name=@name, short_desc=@short,
-      description=@desc, price=@price, old_price=@old, image=@img, calories=@cal, prep_minutes=@time, tags=@tags,
-      badge=@badge, badge_style=@style, is_available=@avail WHERE id=@id`,
-        )
-        .run(p),
+  r.put("/menu/:id", validate(menuBody), async (req, res) => {
+    const id = idParam(req);
+    const vals = await menuValues(req.valid);
+    const info = await dupGuard(() =>
+      db.run(
+        `UPDATE menu_items SET slug=?, category_id=?, name=?, short_desc=?,
+        description=?, price=?, old_price=?, image=?, calories=?, prep_minutes=?, tags=?,
+        badge=?, badge_style=?, is_available=? WHERE id=?`,
+        ...vals,
+        id,
+      ),
     );
     if (!info.changes)
       throw new HttpError(404, "Menu tidak ditemukan.", "not_found");
@@ -399,94 +416,95 @@ module.exports = (db) => {
   r.patch(
     "/menu/:id/availability",
     validate(z.object({ is_available: z.boolean() })),
-    (req, res) => {
-      const info = db
-        .prepare("UPDATE menu_items SET is_available = ? WHERE id = ?")
-        .run(req.valid.is_available ? 1 : 0, idParam(req));
+    async (req, res) => {
+      const info = await db.run(
+        "UPDATE menu_items SET is_available = ? WHERE id = ?",
+        req.valid.is_available ? 1 : 0,
+        idParam(req),
+      );
       if (!info.changes)
         throw new HttpError(404, "Menu tidak ditemukan.", "not_found");
       res.json({ ok: true });
     },
   );
 
-  r.delete("/menu/:id", (req, res) => {
-    const info = db
-      .prepare("DELETE FROM menu_items WHERE id = ?")
-      .run(idParam(req)); // riwayat pesanan tetap aman (snapshot nama & harga)
+  r.delete("/menu/:id", async (req, res) => {
+    const info = await db.run(
+      "DELETE FROM menu_items WHERE id = ?",
+      idParam(req),
+    ); // riwayat pesanan tetap aman (snapshot nama & harga)
     if (!info.changes)
       throw new HttpError(404, "Menu tidak ditemukan.", "not_found");
     res.status(204).end();
   });
 
   /* ---------- Promo ---------- */
-  r.get("/promos", (_req, res) =>
+  r.get("/promos", async (_req, res) =>
     res.json({
-      items: db.prepare("SELECT * FROM promos ORDER BY id DESC").all(),
+      items: await db.all("SELECT * FROM promos ORDER BY id DESC"),
     }),
   );
 
-  const promoParams = (b) => ({
-    code: b.code,
-    title: b.title,
-    description: b.description,
-    percent: b.percent,
-    max_discount: b.max_discount ?? null,
-    min_order: b.min_order,
-    is_daily: b.is_daily ? 1 : 0,
-    starts_at: b.starts_at ?? null,
-    ends_at: b.ends_at ?? null,
-    usage_limit: b.usage_limit ?? null,
-    is_active: b.is_active ? 1 : 0,
-    is_featured: b.is_featured ? 1 : 0,
-  });
-  r.post("/promos", validate(promoBody), (req, res) => {
-    const id = dupGuard(
-      () =>
-        db
-          .prepare(
-            `INSERT INTO promos
-      (code,title,description,percent,max_discount,min_order,is_daily,starts_at,ends_at,usage_limit,is_active,is_featured)
-      VALUES (@code,@title,@description,@percent,@max_discount,@min_order,@is_daily,@starts_at,@ends_at,@usage_limit,@is_active,@is_featured)`,
-          )
-          .run(promoParams(req.valid)).lastInsertRowid,
+  const promoValues = (b) => [
+    b.code,
+    b.title,
+    b.description,
+    b.percent,
+    b.max_discount ?? null,
+    b.min_order,
+    b.is_daily ? 1 : 0,
+    b.starts_at ?? null,
+    b.ends_at ?? null,
+    b.usage_limit ?? null,
+    b.is_active ? 1 : 0,
+    b.is_featured ? 1 : 0,
+  ];
+  r.post("/promos", validate(promoBody), async (req, res) => {
+    const id = await dupGuard(() =>
+      db.insertId(
+        `INSERT INTO promos
+        (code,title,description,percent,max_discount,min_order,is_daily,starts_at,ends_at,usage_limit,is_active,is_featured)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        ...promoValues(req.valid),
+      ),
     );
-    res.status(201).json({ id: Number(id) });
+    res.status(201).json({ id });
   });
-  r.put("/promos/:id", validate(promoBody), (req, res) => {
-    const info = dupGuard(() =>
-      db
-        .prepare(
-          `UPDATE promos SET code=@code,title=@title,description=@description,percent=@percent,
-      max_discount=@max_discount,min_order=@min_order,is_daily=@is_daily,starts_at=@starts_at,ends_at=@ends_at,
-      usage_limit=@usage_limit,is_active=@is_active,is_featured=@is_featured WHERE id=@id`,
-        )
-        .run({ ...promoParams(req.valid), id: idParam(req) }),
+  r.put("/promos/:id", validate(promoBody), async (req, res) => {
+    const id = idParam(req);
+    const info = await dupGuard(() =>
+      db.run(
+        `UPDATE promos SET code=?,title=?,description=?,percent=?,
+        max_discount=?,min_order=?,is_daily=?,starts_at=?,ends_at=?,
+        usage_limit=?,is_active=?,is_featured=? WHERE id=?`,
+        ...promoValues(req.valid),
+        id,
+      ),
     );
     if (!info.changes)
       throw new HttpError(404, "Promo tidak ditemukan.", "not_found");
     res.json({ ok: true });
   });
-  r.delete("/promos/:id", (req, res) => {
-    const info = db
-      .prepare("DELETE FROM promos WHERE id = ?")
-      .run(idParam(req));
+  r.delete("/promos/:id", async (req, res) => {
+    const info = await db.run(
+      "DELETE FROM promos WHERE id = ?",
+      idParam(req),
+    );
     if (!info.changes)
       throw new HttpError(404, "Promo tidak ditemukan.", "not_found");
     res.status(204).end();
   });
 
   /* ---------- Newsletter & Pengaturan ---------- */
-  r.get("/subscribers", (_req, res) => {
+  r.get("/subscribers", async (_req, res) => {
     res.json({
-      items: db
-        .prepare(
-          "SELECT email, created_at FROM newsletter_subscribers ORDER BY id DESC",
-        )
-        .all(),
+      items: await db.all(
+        "SELECT email, created_at FROM newsletter_subscribers ORDER BY id DESC",
+      ),
     });
   });
 
-  r.get("/settings", (_req, res) => res.json(getSettings(db)));
+  r.get("/settings", async (_req, res) => res.json(await getSettings(db)));
   r.put(
     "/settings",
     validate(
@@ -531,30 +549,34 @@ module.exports = (db) => {
         })
         .strict(),
     ),
-    (req, res) => {
-      const up = db.prepare(
-        "INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-      );
-      db.transaction(() => {
-        for (const [k, v] of Object.entries(req.valid))
-          if (k in DEFAULT_SETTINGS) up.run(k, String(v));
-      })();
-      res.json(getSettings(db));
+    async (req, res) => {
+      await db.tx(async (tx) => {
+        for (const [k, v] of Object.entries(req.valid)) {
+          if (k in DEFAULT_SETTINGS) {
+            await tx.run(
+              "INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+              k,
+              String(v),
+            );
+          }
+        }
+      });
+      res.json(await getSettings(db));
     },
   );
 
   /* ---------- Users ---------- */
-  r.get("/users", (_req, res) => {
-    const items = db
-      .prepare("SELECT id, username, role FROM users ORDER BY id ASC")
-      .all();
+  r.get("/users", async (_req, res) => {
+    const items = await db.all(
+      "SELECT id, username, role FROM users ORDER BY id ASC",
+    );
     res.json({ items });
   });
 
   r.patch(
     "/users/:id/role",
     validate(z.object({ role: z.enum(["user", "admin"]) })),
-    (req, res) => {
+    async (req, res) => {
       const targetId = idParam(req);
       if (req.user && req.user.id === targetId && req.valid.role !== "admin") {
         throw new HttpError(
@@ -563,16 +585,18 @@ module.exports = (db) => {
           "self_demote",
         );
       }
-      const info = db
-        .prepare("UPDATE users SET role = ? WHERE id = ?")
-        .run(req.valid.role, targetId);
+      const info = await db.run(
+        "UPDATE users SET role = ? WHERE id = ?",
+        req.valid.role,
+        targetId,
+      );
       if (!info.changes)
         throw new HttpError(404, "User tidak ditemukan.", "not_found");
       res.json({ ok: true });
     },
   );
 
-  r.delete("/users/:id", (req, res) => {
+  r.delete("/users/:id", async (req, res) => {
     const targetId = idParam(req);
     if (req.user && req.user.id === targetId) {
       throw new HttpError(
@@ -581,44 +605,47 @@ module.exports = (db) => {
         "self_delete",
       );
     }
-    const info = db.prepare("DELETE FROM users WHERE id = ?").run(targetId);
+    const info = await db.run("DELETE FROM users WHERE id = ?", targetId);
     if (!info.changes)
       throw new HttpError(404, "User tidak ditemukan.", "not_found");
-    const rem = db.prepare("SELECT COUNT(*) AS n FROM users").get().n;
-    if (rem === 0) {
-      try {
-        db.exec("DELETE FROM sqlite_sequence WHERE name = 'users'");
-      } catch (_) {}
+    if (!db.isPg) {
+      const rem = (await db.get("SELECT COUNT(*) AS n FROM users")).n;
+      if (rem === 0) {
+        try {
+          db.exec("DELETE FROM sqlite_sequence WHERE name = 'users'");
+        } catch (_) {}
+      }
     }
     res.status(204).end();
   });
 
   /* ---------- Analitik & KPI E-Commerce ---------- */
-  r.get('/analytics', (req, res) => {
+  r.get('/analytics', async (req, res) => {
     const days = Math.min(90, Math.max(7, parseInt(req.query.days, 10) || 14));
+    const cutoffDate = addDays(nowWita().date, -days);
 
     // 1. Data Transaksi (Extract & Transform: hanya pesanan valid / tidak cancelled)
-    const orderAgg = db.prepare(`
+    const orderAgg = await db.get(`
       SELECT
         COUNT(*) AS total_orders,
         COALESCE(SUM(total), 0) AS total_revenue,
         COUNT(DISTINCT phone) AS unique_customers
       FROM orders
       WHERE status != 'cancelled'
-    `).get();
+    `);
 
     // 2. Data Pengunjung & Funnel dari Event Tracking
-    const visitors = db.prepare(`
+    const visitors = (await db.get(`
       SELECT COUNT(DISTINCT session_id) AS n
       FROM analytics_events
       WHERE event_name = 'page_view'
-    `).get().n;
+    `)).n;
 
-    const funnelRows = db.prepare(`
+    const funnelRows = await db.all(`
       SELECT event_name, COUNT(DISTINCT session_id) AS sessions
       FROM analytics_events
       GROUP BY event_name
-    `).all();
+    `);
     const funnelMap = {
       page_view: 0,
       view_item: 0,
@@ -630,15 +657,15 @@ module.exports = (db) => {
       if (row.event_name !== 'purchase') funnelMap[row.event_name] = row.sessions;
     }
 
-    const bouncedSessions = db.prepare(`
+    const bouncedSessions = (await db.get(`
       SELECT COUNT(*) AS n FROM (
         SELECT session_id
         FROM analytics_events
         GROUP BY session_id
         HAVING SUM(CASE WHEN event_name = 'page_view' THEN 1 ELSE 0 END) > 0
            AND COUNT(DISTINCT event_name) = 1
-      )
-    `).get().n;
+      ) AS sub
+    `)).n;
     const bounceRate = visitors > 0 ? Number(((bouncedSessions / visitors) * 100).toFixed(2)) : 0;
 
     // 3. Perhitungan KPI (CVR, AOV, CLV) sesuai rumus
@@ -649,20 +676,20 @@ module.exports = (db) => {
     const clv = Math.round(aov * avgFreq);
 
     // 4. Tren Penjualan Harian (untuk Visualisasi Grafik)
-    const dailySales = db.prepare(`
+    const dailySales = await db.all(`
       SELECT
-        date(created_at, '+8 hours') AS tanggal,
+        ${witaDateExpr()} AS tanggal,
         COUNT(*) AS transaksi,
         COALESCE(SUM(total), 0) AS omzet
       FROM orders
       WHERE status != 'cancelled'
-        AND date(created_at, '+8 hours') >= date('now', '+8 hours', '-' || ? || ' days')
+        AND ${witaDateExpr()} >= ?
       GROUP BY tanggal
       ORDER BY tanggal ASC
-    `).all(days);
+    `, cutoffDate);
 
     // 5. Produk Terlaris & Pelanggan Paling Sering Belanja (Analisis Transaksi)
-    const topProducts = db.prepare(`
+    const topProducts = await db.all(`
       SELECT oi.name, SUM(oi.qty) AS terjual, SUM(oi.price * oi.qty) AS pendapatan
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
@@ -670,16 +697,16 @@ module.exports = (db) => {
       GROUP BY oi.name
       ORDER BY terjual DESC
       LIMIT 5
-    `).all();
+    `);
 
-    const topCustomers = db.prepare(`
-      SELECT customer_name, phone, COUNT(*) AS frekuensi, SUM(total) AS total_belanja
+    const topCustomers = await db.all(`
+      SELECT MAX(customer_name) AS customer_name, phone, COUNT(*) AS frekuensi, SUM(total) AS total_belanja
       FROM orders
       WHERE status != 'cancelled'
       GROUP BY phone
       ORDER BY frekuensi DESC, total_belanja DESC
       LIMIT 5
-    `).all();
+    `);
 
     res.json({
       kpi: {
@@ -701,16 +728,15 @@ module.exports = (db) => {
   });
 
   // Helper ETL bersama untuk export CSV & XLSX
-  const loadExportRows = () => {
-    expireOverdueOrders(db);
-    const rows = db.prepare(`
+  const loadExportRows = async () => {
+    await expireOverdueOrders(db);
+    const rows = await db.all(`
       SELECT id, code, customer_name, phone, order_type, payment_method, payment_status,
         subtotal, discount, delivery_fee, total, status,
-        datetime(created_at, '+8 hours') AS waktu_wita
+        ${witaDateTimeExpr()} AS waktu_wita
       FROM orders
       ORDER BY id DESC
-    `).all();
-    const itemsStmt = db.prepare('SELECT name, qty FROM order_items WHERE order_id = ?');
+    `);
     const typeMap = { delivery: 'Diantar', pickup: 'Ambil Sendiri' };
     const payMethodMap = { cod: 'COD', transfer: 'Transfer Bank', qris: 'QRIS' };
     const payStatusMap = {
@@ -728,29 +754,32 @@ module.exports = (db) => {
       completed: 'Selesai',
       cancelled: 'Dibatalkan',
     };
-    return rows.map((r, idx) => ({
-      no: idx + 1,
-      code: r.code,
-      waktu_wita: r.waktu_wita,
-      customer_name: r.customer_name,
-      phone: r.phone && !String(r.phone).startsWith('+') ? `+${r.phone}` : (r.phone || ''),
-      order_type: typeMap[r.order_type] || r.order_type,
-      menu: itemsStmt.all(r.id).map((i) => `${i.name} (x${i.qty})`).join(', '),
-      payment_method: payMethodMap[r.payment_method] || r.payment_method,
-      payment_status: payStatusMap[r.payment_status] || r.payment_status,
-      status: statusMap[r.status] || r.status,
-      raw_status: r.status,
-      raw_pay_status: r.payment_status,
-      subtotal: Number(r.subtotal) || 0,
-      discount: Number(r.discount) || 0,
-      delivery_fee: Number(r.delivery_fee) || 0,
-      total: Number(r.total) || 0,
+    return Promise.all(rows.map(async (r, idx) => {
+      const items = await db.all('SELECT name, qty FROM order_items WHERE order_id = ?', r.id);
+      return {
+        no: idx + 1,
+        code: r.code,
+        waktu_wita: r.waktu_wita,
+        customer_name: r.customer_name,
+        phone: r.phone && !String(r.phone).startsWith('+') ? `+${r.phone}` : (r.phone || ''),
+        order_type: typeMap[r.order_type] || r.order_type,
+        menu: items.map((i) => `${i.name} (x${i.qty})`).join(', '),
+        payment_method: payMethodMap[r.payment_method] || r.payment_method,
+        payment_status: payStatusMap[r.payment_status] || r.payment_status,
+        status: statusMap[r.status] || r.status,
+        raw_status: r.status,
+        raw_pay_status: r.payment_status,
+        subtotal: Number(r.subtotal) || 0,
+        discount: Number(r.discount) || 0,
+        delivery_fee: Number(r.delivery_fee) || 0,
+        total: Number(r.total) || 0,
+      };
     }));
   };
 
   // Export CSV hasil ETL dengan format Rupiah & pemisah rapi untuk Excel / Python
-  r.get('/analytics/export.csv', (_req, res) => {
-    const rows = loadExportRows();
+  r.get('/analytics/export.csv', async (_req, res) => {
+    const rows = await loadExportRows();
     const headers = [
       'No',
       'Kode Pesanan',
@@ -798,7 +827,7 @@ module.exports = (db) => {
   // Export Excel (.xlsx) profesional lengkap dengan format Rupiah, warna, border, padding, & sheet KPI
   r.get('/analytics/export.xlsx', async (_req, res, next) => {
     try {
-      const rows = loadExportRows();
+      const rows = await loadExportRows();
       const wb = new ExcelJS.Workbook();
       wb.creator = 'Warban Admin Panel';
       wb.created = new Date();
@@ -972,12 +1001,12 @@ module.exports = (db) => {
       kpiSheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'center' };
       kpiSheet.getRow(1).height = 30;
 
-      const orderAgg = db.prepare(`
+      const orderAgg = await db.get(`
         SELECT COUNT(*) AS total_orders, COALESCE(SUM(total), 0) AS total_revenue,
           COUNT(DISTINCT phone) AS unique_customers
         FROM orders WHERE status != 'cancelled'
-      `).get();
-      const visitors = db.prepare("SELECT COUNT(DISTINCT session_id) AS n FROM analytics_events WHERE event_name = 'page_view'").get().n;
+      `);
+      const visitors = (await db.get("SELECT COUNT(DISTINCT session_id) AS n FROM analytics_events WHERE event_name = 'page_view'")).n;
       const totalVisitors = Math.max(visitors, orderAgg.total_orders);
       const cvr = totalVisitors > 0 ? Number(((orderAgg.total_orders / totalVisitors) * 100).toFixed(2)) : 0;
       const aov = orderAgg.total_orders > 0 ? Math.round(orderAgg.total_revenue / orderAgg.total_orders) : 0;
@@ -1026,10 +1055,10 @@ module.exports = (db) => {
     }
   });
 
-  r.delete('/analytics/customers/:phone', (req, res) => {
+  r.delete('/analytics/customers/:phone', async (req, res) => {
     const phone = String(req.params.phone || '').trim();
     if (!phone) throw new HttpError(400, 'Nomor telepon tidak valid.', 'bad_phone');
-    const info = db.prepare('DELETE FROM orders WHERE phone = ?').run(phone);
+    const info = await db.run('DELETE FROM orders WHERE phone = ?', phone);
     if (!info.changes) throw new HttpError(404, 'Pelanggan tidak ditemukan.', 'not_found');
     res.status(204).end();
   });

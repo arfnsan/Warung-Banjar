@@ -21,29 +21,25 @@ module.exports = (db) => {
   const r = express.Router();
 
   /** Ulasan yang sudah disetujui admin + ringkasan rating */
-  r.get("/reviews", (req, res) => {
+  r.get("/reviews", async (req, res) => {
     const limit = Math.min(
       50,
       Math.max(1, parseInt(req.query.limit, 10) || 10),
     );
     const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
-    const items = db
-      .prepare(
-        `SELECT id,name,rating,comment,created_at FROM reviews
+    const items = await db.all(
+      `SELECT id,name,rating,comment,created_at FROM reviews
       WHERE is_approved = 1 ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(limit, offset);
-    const stat = db
-      .prepare(
-        "SELECT COUNT(*) count, ROUND(AVG(rating),2) average FROM reviews WHERE is_approved = 1",
-      )
-      .get();
+      limit,
+      offset,
+    );
+    const stat = await db.get(
+      "SELECT COUNT(*) AS count, ROUND(AVG(rating),2) AS average FROM reviews WHERE is_approved = 1",
+    );
     const dist = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    for (const d of db
-      .prepare(
-        "SELECT rating, COUNT(*) c FROM reviews WHERE is_approved = 1 GROUP BY rating",
-      )
-      .all())
+    for (const d of await db.all(
+      "SELECT rating, COUNT(*) AS c FROM reviews WHERE is_approved = 1 GROUP BY rating",
+    ))
       dist[d.rating] = d.c;
     res.json({
       summary: {
@@ -56,12 +52,15 @@ module.exports = (db) => {
   });
 
   /** Ulasan baru masuk antrean moderasi (tidak langsung tampil) */
-  r.post("/reviews", formLimiter(5, 60), validate(reviewSchema), (req, res) => {
+  r.post("/reviews", formLimiter(5, 60), validate(reviewSchema), async (req, res) => {
     const b = req.valid;
     if (!b.website)
-      db.prepare(
+      await db.run(
         "INSERT INTO reviews (name,rating,comment) VALUES (?,?,?)",
-      ).run(b.name, b.rating, b.comment);
+        b.name,
+        b.rating,
+        b.comment,
+      );
     res
       .status(201)
       .json({
@@ -74,12 +73,13 @@ module.exports = (db) => {
     "/newsletter",
     formLimiter(5, 15),
     validate(newsletterSchema),
-    (req, res) => {
+    async (req, res) => {
       const b = req.valid;
       if (!b.website)
-        db.prepare(
-          "INSERT OR IGNORE INTO newsletter_subscribers (email) VALUES (?)",
-        ).run(b.email);
+        await db.run(
+          "INSERT INTO newsletter_subscribers (email) VALUES (?) ON CONFLICT(email) DO NOTHING",
+          b.email,
+        );
       // respons sama baik email baru maupun sudah terdaftar
       res.status(201).json({ message: "Berhasil berlangganan. Terima kasih!" });
     },

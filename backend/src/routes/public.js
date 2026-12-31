@@ -54,8 +54,8 @@ module.exports = (db, config = {}) => {
   r.get('/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));
 
   /** Info umum warung (jam buka, ongkir, kontak) */
-  r.get('/info', (_req, res) => {
-    const s = getSettings(db);
+  r.get('/info', async (_req, res) => {
+    const s = await getSettings(db);
     res.json({
       name: 'Warban - Warung Masakan Banjar',
       hours: {
@@ -71,11 +71,11 @@ module.exports = (db, config = {}) => {
     });
   });
 
-  r.get('/categories', (_req, res) => {
-    const rows = db.prepare(`
+  r.get('/categories', async (_req, res) => {
+    const rows = await db.all(`
       SELECT c.slug, c.name, c.image,
         (SELECT COUNT(*) FROM menu_items m WHERE m.category_id = c.id AND m.is_available = 1) AS item_count
-      FROM categories c ORDER BY c.sort, c.id`).all();
+      FROM categories c ORDER BY c.sort, c.id`);
     const total = rows.reduce((a, c) => a + c.item_count, 0);
     res.json({ total_items: total, categories: rows });
   });
@@ -94,15 +94,19 @@ module.exports = (db, config = {}) => {
         OR LOWER(m.tags) LIKE ? ESCAPE '\\' OR LOWER(c.name) LIKE ? ESCAPE '\\')`);
       params.push(like, like, like, like);
     }
-    const load = () => db.prepare(`${BASE_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${SORTS[sort]} LIMIT ? OFFSET ?`).all(...params, limit, offset);
+    const load = () => db.all(`${BASE_SELECT} WHERE ${where.join(' AND ')} ORDER BY ${SORTS[sort]} LIMIT ? OFFSET ?`, ...params, limit, offset);
     const cache = req.app.locals.productCache;
-    const result = cache ? await cache.read({ category, q, sort, limit, offset }, load) : { rows: load(), status: 'BYPASS' };
+    const result = cache ? await cache.read({ category, q, sort, limit, offset }, load) : { rows: await load(), status: 'BYPASS' };
     const rows = result.rows;
     res.set('X-Product-Cache', result.status);
 
     if (log === '1' && q && q.length >= 3 && rows.length) {
-      db.prepare(`INSERT INTO search_logs (term,hits) VALUES (?,1)
-        ON CONFLICT(term) DO UPDATE SET hits = hits + 1, last_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`).run(q.toLowerCase());
+      await db.run(
+        `INSERT INTO search_logs (term,hits,last_at) VALUES (?,1,?)
+         ON CONFLICT(term) DO UPDATE SET hits = search_logs.hits + 1, last_at = excluded.last_at`,
+        q.toLowerCase(),
+        new Date().toISOString(),
+      );
     }
     res.json({ count: rows.length, items: rows.map(mapItem) });
   });
@@ -113,26 +117,26 @@ module.exports = (db, config = {}) => {
     if (models) {
       const product = await models.Product.findOne({ where: /^\d+$/.test(key) ? { id: Number(key) } : { slug: key }, raw: true });
       if (!product) throw new HttpError(404, 'Menu tidak ditemukan.', 'not_found');
-      const category = db.prepare('SELECT slug AS category_slug, name AS category_name FROM categories WHERE id = ?').get(product.category_id);
+      const category = await db.get('SELECT slug AS category_slug, name AS category_name FROM categories WHERE id = ?', product.category_id);
       return res.json(mapItem({ ...product, ...category }));
     }
     const row = /^\d+$/.test(key)
-      ? db.prepare(`${BASE_SELECT} WHERE m.id = ?`).get(Number(key))
-      : db.prepare(`${BASE_SELECT} WHERE m.slug = ?`).get(key);
+      ? await db.get(`${BASE_SELECT} WHERE m.id = ?`, Number(key))
+      : await db.get(`${BASE_SELECT} WHERE m.slug = ?`, key);
     if (!row) throw new HttpError(404, 'Menu tidak ditemukan.', 'not_found');
     res.json(mapItem(row));
   });
 
   /** Kata kunci terpopuler untuk overlay pencarian */
-  r.get('/search/trending', (req, res) => {
+  r.get('/search/trending', async (req, res) => {
     const limit = Math.min(12, Math.max(1, parseInt(req.query.limit, 10) || 6));
-    const rows = db.prepare('SELECT term, hits FROM search_logs ORDER BY hits DESC, last_at DESC LIMIT ?').all(limit);
+    const rows = await db.all('SELECT term, hits FROM search_logs ORDER BY hits DESC, last_at DESC LIMIT ?', limit);
     res.json({ terms: rows });
   });
 
   /** Promo unggulan untuk banner + countdown beranda */
-  r.get('/promo', (_req, res) => {
-    const promos = db.prepare('SELECT * FROM promos WHERE is_active = 1 AND is_featured = 1 ORDER BY id DESC').all();
+  r.get('/promo', async (_req, res) => {
+    const promos = await db.all('SELECT * FROM promos WHERE is_active = 1 AND is_featured = 1 ORDER BY id DESC');
     for (const p of promos) {
       try {
         assertPromoUsable(p, p.min_order);
@@ -146,9 +150,9 @@ module.exports = (db, config = {}) => {
   r.get('/promo/validate', validate(z.object({
     code: z.string().trim().toUpperCase().min(1).max(30),
     subtotal: z.coerce.number().int().min(0).max(100_000_000),
-  }), 'query'), (req, res) => {
+  }), 'query'), async (req, res) => {
     const { code, subtotal } = req.valid;
-    const p = db.prepare('SELECT * FROM promos WHERE code = ?').get(code);
+    const p = await db.get('SELECT * FROM promos WHERE code = ?', code);
     assertPromoUsable(p, subtotal);
     res.json({ valid: true, promo: publicPromo(p), discount: computeDiscount(p, subtotal) });
   });

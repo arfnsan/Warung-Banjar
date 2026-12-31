@@ -55,32 +55,42 @@ const TRENDING = [
   ['ayam masak habang', 35], ['iwak karing betanak', 30], ['gangan asam banjar', 25],
 ];
 
-function seed(db) {
-  const catCount = db.prepare('SELECT COUNT(*) c FROM categories').get().c;
+async function seed(db) {
+  const catCount = (await db.get('SELECT COUNT(*) AS c FROM categories')).c;
   if (!catCount) {
-    const ins = db.prepare('INSERT INTO categories (slug,name,image,sort) VALUES (?,?,?,?)');
-    CATEGORIES.forEach((c, i) => ins.run(c.slug, c.name, c.image, i));
+    for (let i = 0; i < CATEGORIES.length; i++) {
+      const c = CATEGORIES[i];
+      await db.run('INSERT INTO categories (slug,name,image,sort) VALUES (?,?,?,?)', c.slug, c.name, c.image, i);
+    }
   }
 
-  const menuCount = db.prepare('SELECT COUNT(*) c FROM menu_items').get().c;
+  const menuCount = (await db.get('SELECT COUNT(*) AS c FROM menu_items')).c;
   if (!menuCount) {
-    const catId = Object.fromEntries(db.prepare('SELECT slug,id FROM categories').all().map((r) => [r.slug, r.id]));
-    const ins = db.prepare(`INSERT INTO menu_items
-      (slug,category_id,name,short_desc,description,price,old_price,image,rating,review_count,calories,prep_minutes,tags,badge,badge_style,sort)
-      VALUES (@slug,@category_id,@name,@short,@desc,@price,@old,@img,@rating,@reviews,@cal,@time,@tags,@badge,@style,@sort)`);
-    MENU.forEach((m, i) => ins.run({ ...m, category_id: catId[m.cat], tags: JSON.stringify(m.tags), sort: i }));
+    const catRows = await db.all('SELECT slug,id FROM categories');
+    const catId = Object.fromEntries(catRows.map((r) => [r.slug, r.id]));
+    for (let i = 0; i < MENU.length; i++) {
+      const m = MENU[i];
+      await db.run(
+        `INSERT INTO menu_items
+        (slug,category_id,name,short_desc,description,price,old_price,image,rating,review_count,calories,prep_minutes,tags,badge,badge_style,sort)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        m.slug, catId[m.cat], m.name, m.short, m.desc, m.price, m.old ?? null, m.img ?? null,
+        m.rating, m.reviews, m.cal ?? null, m.time ?? null, JSON.stringify(m.tags), m.badge ?? null, m.style ?? null, i,
+      );
+    }
   }
 
-  const promoCount = db.prepare('SELECT COUNT(*) c FROM promos').get().c;
+  const promoCount = (await db.get('SELECT COUNT(*) AS c FROM promos')).c;
   if (!promoCount) {
-    db.prepare(`INSERT INTO promos (code,title,description,percent,max_discount,min_order,is_daily,is_featured)
-      VALUES ('WARBAN30','Diskon 30% Hidangan Khas Banjar','Diskon 30% untuk hidangan khas Banjar, berlaku hari ini.',30,30000,20000,1,1)`).run();
+    await db.run(`INSERT INTO promos (code,title,description,percent,max_discount,min_order,is_daily,is_featured)
+      VALUES ('WARBAN30','Diskon 30% Hidangan Khas Banjar','Diskon 30% untuk hidangan khas Banjar, berlaku hari ini.',30,30000,20000,1,1)`);
   }
 
-  const trendCount = db.prepare('SELECT COUNT(*) c FROM search_logs').get().c;
+  const trendCount = (await db.get('SELECT COUNT(*) AS c FROM search_logs')).c;
   if (!trendCount) {
-    const ins = db.prepare('INSERT INTO search_logs (term,hits) VALUES (?,?)');
-    TRENDING.forEach(([t, h]) => ins.run(t, h));
+    for (const [t, h] of TRENDING) {
+      await db.run('INSERT INTO search_logs (term,hits) VALUES (?,?)', t, h);
+    }
   }
 }
 
@@ -88,8 +98,11 @@ module.exports = { seed, MENU, CATEGORIES };
 
 if (require.main === module) {
   const config = require('./config');
-  const { openDb } = require('./db');
-  const db = openDb(config.dbPath);
-  seed(db);
-  console.log('Seed selesai ->', config.dbPath);
+  const { initDb } = require('./db');
+  (async () => {
+    const db = await initDb(config);
+    await seed(db);
+    console.log('Seed selesai ->', config.databaseUrl ? 'PostgreSQL (Supabase)' : config.dbPath);
+    if (db.close) await db.close();
+  })().catch((err) => { console.error(err); process.exitCode = 1; });
 }

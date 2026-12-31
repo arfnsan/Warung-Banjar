@@ -1,0 +1,47 @@
+const path = require("path");
+const config = require("../backend/src/config");
+const { initDb } = require("../backend/src/db");
+const { seed } = require("../backend/src/seed");
+const { createApp } = require("../backend/src/app");
+const { hashPassword } = require("../backend/src/auth");
+
+let appPromise = null;
+
+async function getApp() {
+  if (!appPromise) {
+    appPromise = (async () => {
+      const runtimeConfig = {
+        ...config,
+        env: process.env.NODE_ENV || "production",
+        staticDir: path.resolve(__dirname, ".."),
+      };
+      const db = await initDb(runtimeConfig);
+      await seed(db);
+
+      const existingAdmin = await db.get(
+        "SELECT id FROM users WHERE username = 'ADMIN'",
+      );
+      if (!existingAdmin) {
+        const hash = await hashPassword(process.env.ADMIN_DEFAULT_PASSWORD || "admin12345");
+        await db.run(
+          "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')",
+          "ADMIN",
+          hash,
+        );
+      } else {
+        await db.run("UPDATE users SET role = 'admin' WHERE username = 'ADMIN'");
+      }
+
+      return createApp(db, runtimeConfig);
+    })().catch((err) => {
+      appPromise = null;
+      throw err;
+    });
+  }
+  return appPromise;
+}
+
+module.exports = async (req, res) => {
+  const app = await getApp();
+  return app(req, res);
+};

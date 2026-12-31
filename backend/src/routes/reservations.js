@@ -26,15 +26,16 @@ module.exports = (db) => {
   const r = express.Router();
 
   /** Daftar jam yang bisa dipesan pada suatu tanggal beserta sisa kursi */
-  function slotsFor(date, settings) {
+  async function slotsFor(date, settings, runner = db) {
     const open = toMinutes(settings.open_time);
     const lastSeat = toMinutes(settings.close_time) - settings.reservation_last_seating_before_close;
     const stay = settings.reservation_stay_minutes;
     const now = nowWita();
 
-    const booked = db.prepare(
-      "SELECT time, guests FROM reservations WHERE date = ? AND status IN ('pending','confirmed')").all(date)
-      .map((b) => ({ m: toMinutes(b.time), g: b.guests }));
+    const booked = (await runner.all(
+      "SELECT time, guests FROM reservations WHERE date = ? AND status IN ('pending','confirmed')",
+      date,
+    )).map((b) => ({ m: toMinutes(b.time), g: b.guests }));
 
     const slots = [];
     for (let m = open; m <= lastSeat; m += SLOT_STEP) {
@@ -54,29 +55,29 @@ module.exports = (db) => {
     }
   }
 
-  r.get('/availability', validate(z.object({ date: dateStr }), 'query'), (req, res) => {
-    const settings = getSettings(db);
+  r.get('/availability', validate(z.object({ date: dateStr }), 'query'), async (req, res) => {
+    const settings = await getSettings(db);
     assertDateInRange(req.valid.date, settings);
     res.json({
       date: req.valid.date,
       hours: { open: settings.open_time, close: settings.close_time },
       max_guests: settings.reservation_max_guests,
-      slots: slotsFor(req.valid.date, settings),
+      slots: await slotsFor(req.valid.date, settings),
     });
   });
 
-  r.post('/', formLimiter(8, 15), validate(createSchema), (req, res) => {
+  r.post('/', formLimiter(8, 15), validate(createSchema), async (req, res) => {
     const b = req.valid;
     if (b.website) return res.status(201).json({ reservation: { code: 'RS-OK' } });
 
-    const settings = getSettings(db);
+    const settings = await getSettings(db);
     if (b.guests > settings.reservation_max_guests) {
       throw new HttpError(400, `Untuk lebih dari ${settings.reservation_max_guests} tamu, silakan hubungi kami langsung.`, 'too_many_guests');
     }
     assertDateInRange(b.date, settings);
 
-    const create = db.transaction(() => {
-      const slot = slotsFor(b.date, settings).find((s) => s.time === b.time);
+    const code = await db.tx(async (tx) => {
+      const slot = (await slotsFor(b.date, settings, tx)).find((s) => s.time === b.time);
       if (!slot) {
         throw new HttpError(400, `Jam reservasi ${settings.open_time}–${toHHMM(toMinutes(settings.close_time) - settings.reservation_last_seating_before_close)} (kelipatan 30 menit).`, 'time_invalid');
       }
@@ -84,20 +85,21 @@ module.exports = (db) => {
       if (b.guests > slot.remaining_seats) {
         throw new HttpError(409, `Sisa kursi pada jam tersebut hanya ${slot.remaining_seats}.`, 'not_enough_seats');
       }
-      return withUniqueCode('RS', (code) => {
-        db.prepare(`INSERT INTO reservations (code,name,phone,email,date,time,guests,notes) VALUES (?,?,?,?,?,?,?,?)`)
-          .run(code, b.name, b.phone, b.email || null, b.date, b.time, b.guests, b.notes);
-        return code;
+      return withUniqueCode('RS', async (c) => {
+        await tx.run(
+          `INSERT INTO reservations (code,name,phone,email,date,time,guests,notes) VALUES (?,?,?,?,?,?,?,?)`,
+          c, b.name, b.phone, b.email || null, b.date, b.time, b.guests, b.notes,
+        );
+        return c;
       });
     });
 
-    const code = create();
-    const row = db.prepare('SELECT code,name,date,time,guests,notes,status,created_at FROM reservations WHERE code = ?').get(code);
+    const row = await db.get('SELECT code,name,date,time,guests,notes,status,created_at FROM reservations WHERE code = ?', code);
     res.status(201).json({ message: 'Reservasi diterima! Kami akan mengonfirmasi lewat WhatsApp.', reservation: row });
   });
 
-  r.get('/:code', formLimiter(60, 15), validate(z.object({ phone: phoneField }), 'query'), (req, res) => {
-    const row = db.prepare('SELECT * FROM reservations WHERE code = ?').get(String(req.params.code).toUpperCase());
+  r.get('/:code', formLimiter(60, 15), validate(z.object({ phone: phoneField }), 'query'), async (req, res) => {
+    const row = await db.get('SELECT * FROM reservations WHERE code = ?', String(req.params.code).toUpperCase());
     if (!row || row.phone !== req.valid.phone) throw new HttpError(404, 'Reservasi tidak ditemukan.', 'not_found');
     const { id, phone, ...pub } = row; // eslint-disable-line no-unused-vars
     res.json({ reservation: pub });

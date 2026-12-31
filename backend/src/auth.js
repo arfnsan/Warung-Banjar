@@ -3,6 +3,7 @@ const { promisify } = require("node:util");
 const express = require("express");
 const { z } = require("zod");
 const { formLimiter, validate } = require("./middleware");
+const { isUniqueError } = require("./utils");
 
 const scrypt = promisify(crypto.scrypt);
 const ttl = 7 * 24 * 60 * 60 * 1000;
@@ -58,25 +59,29 @@ function auth(db, config) {
     path: "/",
   };
 
-  function requireLogin(req, res, next) {
-    res.set("Cache-Control", "no-store");
-    const token = tokenFrom(req);
-    const user =
-      token &&
-      db
-        .prepare(
+  async function requireLogin(req, res, next) {
+    try {
+      res.set("Cache-Control", "no-store");
+      const token = tokenFrom(req);
+      const user =
+        token &&
+        (await db.get(
           "SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
-        )
-        .get(sessionHash(token), Date.now());
-    if (!user)
-      return req.originalUrl.startsWith("/api/")
-        ? res.status(401).json({
-            error: "unauthorized",
-            message: "Silakan masuk terlebih dahulu.",
-          })
-        : res.redirect("/login.html");
-    req.user = user;
-    next();
+          sessionHash(token),
+          Date.now(),
+        ));
+      if (!user)
+        return req.originalUrl.startsWith("/api/")
+          ? res.status(401).json({
+              error: "unauthorized",
+              message: "Silakan masuk terlebih dahulu.",
+            })
+          : res.redirect("/login.html");
+      req.user = user;
+      next();
+    } catch (err) {
+      next(err);
+    }
   }
 
   function requireAdminRole(req, res, next) {
@@ -101,14 +106,16 @@ function auth(db, config) {
       try {
         const { username, password } = req.valid;
         const hash = await hashPassword(password);
-        db.prepare(
+        await db.run(
           "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-        ).run(username, hash);
+          username,
+          hash,
+        );
         res
           .status(201)
           .json({ message: "Akun berhasil dibuat. Silakan masuk." });
       } catch (err) {
-        if (err.code === "SQLITE_CONSTRAINT_UNIQUE") {
+        if (isUniqueError(err)) {
           return res.status(409).json({
             error: "username_taken",
             message: "Username sudah digunakan. Pilih username lain.",
@@ -126,11 +133,10 @@ function auth(db, config) {
     async (req, res, next) => {
       try {
         const { username, password } = req.valid;
-        const user = db
-          .prepare(
-            "SELECT id, username, password_hash, role FROM users WHERE username = ?",
-          )
-          .get(username);
+        const user = await db.get(
+          "SELECT id, username, password_hash, role FROM users WHERE username = ?",
+          username,
+        );
         const valid = await verifyPassword(
           password,
           user ? user.password_hash : await hashPassword("invalid-password"),
@@ -141,9 +147,12 @@ function auth(db, config) {
             message: "Username atau kata sandi salah.",
           });
         const token = crypto.randomBytes(32).toString("hex");
-        db.prepare(
+        await db.run(
           "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-        ).run(sessionHash(token), user.id, Date.now() + ttl);
+          sessionHash(token),
+          user.id,
+          Date.now() + ttl,
+        );
         res.cookie("warban_session", token, { ...cookieOptions, maxAge: ttl });
         res.json({ username: user.username, role: user.role });
       } catch (err) {
@@ -152,14 +161,19 @@ function auth(db, config) {
     },
   );
 
-  router.post("/logout", requireLogin, (req, res) => {
-    const token = tokenFrom(req);
-    if (token)
-      db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(
-        sessionHash(token),
-      );
-    res.clearCookie("warban_session", cookieOptions);
-    res.json({ ok: true });
+  router.post("/logout", requireLogin, async (req, res, next) => {
+    try {
+      const token = tokenFrom(req);
+      if (token)
+        await db.run(
+          "DELETE FROM sessions WHERE token_hash = ?",
+          sessionHash(token),
+        );
+      res.clearCookie("warban_session", cookieOptions);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.get("/me", requireLogin, (req, res) => res.json(req.user));

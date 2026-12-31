@@ -28,7 +28,7 @@ const admin = (m, p, b) => api(m, p, b, { cookie: adminCookie });
 
 before(async () => {
   db = openDb(":memory:");
-  seed(db);
+  await seed(db);
   const hash = await hashPassword("rahasia-aman-123");
   db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)").run(
     "ADMIN-TEST",

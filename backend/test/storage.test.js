@@ -14,7 +14,7 @@ const { createApp } = require('../src/app');
 test('ORM, parameterized lookup, WAL backup and restore preserve records and password hashes', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'warban-storage-'));
   const source = path.join(dir, 'source.db');
-  const db = openDb(source); seed(db);
+  const db = openDb(source); await seed(db);
   const models = createModels(source);
   let restored;
   try {

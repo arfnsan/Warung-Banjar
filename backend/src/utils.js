@@ -60,17 +60,20 @@ function genCode(prefix) {
   return `${prefix}-${ymd}-${r}`;
 }
 
-/** Jalankan fn(code) dan ulangi bila bentrok UNIQUE */
-function withUniqueCode(prefix, fn, tries = 6) {
+/** Jalankan async fn(code) dan ulangi bila bentrok UNIQUE */
+async function withUniqueCode(prefix, fn, tries = 6) {
   for (let i = 0; i < tries; i++) {
     try {
-      return fn(genCode(prefix));
+      return await fn(genCode(prefix));
     } catch (e) {
-      if (!/UNIQUE/i.test(String(e.message))) throw e;
+      if (!isUniqueError(e)) throw e;
     }
   }
   throw new HttpError(500, 'Gagal membuat kode unik, coba lagi.');
 }
+
+const isUniqueError = (err) =>
+  !!(err && (err.code === '23505' || err.code === 'SQLITE_CONSTRAINT_UNIQUE' || /UNIQUE/i.test(String(err.message))));
 
 const rupiah = (n) => 'Rp' + Number(n).toLocaleString('id-ID');
 
@@ -84,5 +87,5 @@ const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => '\\' + c);
 
 module.exports = {
   TZ, HttpError, nowWita, toMinutes, toHHMM, addDays, isValidDate, normalizePhone,
-  genCode, withUniqueCode, rupiah, paginate, likeEscape,
+  genCode, withUniqueCode, isUniqueError, rupiah, paginate, likeEscape,
 };

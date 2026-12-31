@@ -84,37 +84,40 @@ function buildPaymentInfo(o) {
 }
 
 /** Batalkan otomatis pesanan non-COD yang melewati batas waktu bayar 1 jam */
-function expireOverdueOrders(db) {
+async function expireOverdueOrders(db) {
   const nowIso = new Date().toISOString();
-  const overdue = db.prepare(`
+  const overdue = await db.all(`
     SELECT id, promo_code FROM orders
     WHERE status = 'pending'
       AND payment_method IN ('qris', 'transfer')
       AND payment_status = 'unpaid'
       AND payment_expires_at IS NOT NULL
       AND payment_expires_at <= ?
-  `).all(nowIso);
+  `, nowIso);
   if (!overdue.length) return 0;
 
-  const updOrder = db.prepare(
-    "UPDATE orders SET status = 'cancelled', payment_status = 'expired', updated_at = ? WHERE id = ?"
-  );
-  const restorePromo = db.prepare(
-    "UPDATE promos SET used_count = MAX(0, used_count - 1) WHERE code = ?"
-  );
-  db.transaction(() => {
+  await db.tx(async (tx) => {
     for (const o of overdue) {
-      updOrder.run(nowIso, o.id);
-      if (o.promo_code) restorePromo.run(o.promo_code);
+      await tx.run(
+        "UPDATE orders SET status = 'cancelled', payment_status = 'expired', updated_at = ? WHERE id = ?",
+        nowIso,
+        o.id,
+      );
+      if (o.promo_code) {
+        await tx.run(
+          "UPDATE promos SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END WHERE code = ?",
+          o.promo_code,
+        );
+      }
     }
-  })();
+  });
   return overdue.length;
 }
 
-function loadOrder(db, code) {
-  const o = db.prepare('SELECT * FROM orders WHERE code = ?').get(code);
+async function loadOrder(db, code) {
+  const o = await db.get('SELECT * FROM orders WHERE code = ?', code);
   if (!o) return null;
-  o.items = db.prepare('SELECT menu_item_id, name, price, qty, price*qty AS line_total FROM order_items WHERE order_id = ?').all(o.id);
+  o.items = await db.all('SELECT menu_item_id, name, price, qty, price*qty AS line_total FROM order_items WHERE order_id = ?', o.id);
   return o;
 }
 
@@ -179,19 +182,19 @@ module.exports = (db, config) => {
   const r = express.Router();
 
   /** Buat pesanan. Harga SELALU dihitung ulang di server (client tidak dipercaya). */
-  r.post('/', formLimiter(15, 15), validate(orderSchema), (req, res) => {
+  r.post('/', formLimiter(15, 15), validate(orderSchema), async (req, res) => {
     const body = req.valid;
     if (body.website) return res.status(201).json({ order: { code: 'WB-OK' } }); // bot: pura-pura sukses
 
-    const settings = getSettings(db);
+    const settings = await getSettings(db);
 
-    const create = db.transaction(() => {
+    const code = await db.tx(async (tx) => {
       // 1) gabungkan item duplikat & ambil harga dari DB
       const merged = new Map();
       for (const it of body.items) {
         const row = typeof it.menu_id === 'number'
-          ? db.prepare('SELECT id,name,price,is_available FROM menu_items WHERE id = ?').get(it.menu_id)
-          : db.prepare('SELECT id,name,price,is_available FROM menu_items WHERE slug = ?').get(it.menu_id);
+          ? await tx.get('SELECT id,name,price,is_available FROM menu_items WHERE id = ?', it.menu_id)
+          : await tx.get('SELECT id,name,price,is_available FROM menu_items WHERE slug = ?', it.menu_id);
         if (!row) throw new HttpError(400, `Menu "${it.menu_id}" tidak ditemukan.`, 'menu_not_found');
         if (!row.is_available) throw new HttpError(400, `Maaf, "${row.name}" sedang tidak tersedia.`, 'menu_unavailable');
         const cur = merged.get(row.id);
@@ -209,11 +212,11 @@ module.exports = (db, config) => {
       let discount = 0;
       let promoCode = null;
       if (body.promo_code) {
-        const p = db.prepare('SELECT * FROM promos WHERE code = ?').get(body.promo_code);
+        const p = await tx.get('SELECT * FROM promos WHERE code = ?', body.promo_code);
         assertPromoUsable(p, subtotal);
         discount = computeDiscount(p, subtotal);
         promoCode = p.code;
-        db.prepare('UPDATE promos SET used_count = used_count + 1 WHERE id = ?').run(p.id);
+        await tx.run('UPDATE promos SET used_count = used_count + 1 WHERE id = ?', p.id);
       }
 
       // 3) ongkir
@@ -228,23 +231,24 @@ module.exports = (db, config) => {
       const paymentExpiresAt = body.payment_method === 'cod'
         ? null
         : new Date(Date.now() + PAYMENT_TTL_MS).toISOString();
-      const code = withUniqueCode('WB', (c) => {
+      return withUniqueCode('WB', async (c) => {
         const paymentRef = generatePaymentRef(body.payment_method, c);
-        const info = db.prepare(`INSERT INTO orders
+        const orderId = await tx.insertId(
+          `INSERT INTO orders
           (code,customer_name,phone,order_type,address,notes,payment_method,payment_status,payment_ref,payment_expires_at,promo_code,subtotal,discount,delivery_fee,total)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           c, body.customer_name, body.phone, body.order_type,
           body.order_type === 'delivery' ? body.address : '', body.notes, body.payment_method,
-          'unpaid', paymentRef, paymentExpiresAt, promoCode, subtotal, discount, deliveryFee, total);
-        const ins = db.prepare('INSERT INTO order_items (order_id,menu_item_id,name,price,qty) VALUES (?,?,?,?,?)');
-        for (const i of items) ins.run(info.lastInsertRowid, i.id, i.name, i.price, i.qty);
+          'unpaid', paymentRef, paymentExpiresAt, promoCode, subtotal, discount, deliveryFee, total,
+        );
+        for (const i of items) {
+          await tx.run('INSERT INTO order_items (order_id,menu_item_id,name,price,qty) VALUES (?,?,?,?,?)', orderId, i.id, i.name, i.price, i.qty);
+        }
         return c;
       });
-      return code;
     });
 
-    const code = create();
-    const order = loadOrder(db, code);
+    const order = await loadOrder(db, code);
     res.status(201).json({
       message: 'Pesanan diterima! Kami akan segera mengonfirmasi.',
       order: publicOrder(order),
@@ -254,11 +258,11 @@ module.exports = (db, config) => {
 
   /** Lacak pesanan: butuh kode + nomor HP yang dipakai saat memesan */
   r.get('/:code', formLimiter(60, 15), validate(trackSchema, 'query'), async (req, res) => {
-    expireOverdueOrders(db);
+    await expireOverdueOrders(db);
     const models = req.app.locals.models;
     const code = String(req.params.code).toUpperCase();
     const record = models && await models.Order.findOne({ where: { code }, include: [{ model: models.OrderItem, as: 'items' }] });
-    const o = models ? (record && record.get({ plain: true })) : loadOrder(db, code);
+    const o = models ? (record && record.get({ plain: true })) : await loadOrder(db, code);
     if (models && o) o.items = o.items.map(i => ({ menu_item_id: i.menu_item_id, name: i.name, price: i.price, qty: i.qty, line_total: i.price * i.qty }));
     // pesan sama untuk "tidak ada" & "HP salah" supaya kode pesanan tidak bisa ditebak
     if (!o || o.phone !== req.valid.phone) throw new HttpError(404, 'Pesanan tidak ditemukan.', 'not_found');
@@ -266,10 +270,10 @@ module.exports = (db, config) => {
   });
 
   /** Konfirmasi pembayaran oleh pembeli (QRIS / Transfer Bank) sebelum batas waktu 1 jam */
-  r.post('/:code/confirm-payment', formLimiter(20, 15), validate(trackSchema), (req, res) => {
-    expireOverdueOrders(db);
+  r.post('/:code/confirm-payment', formLimiter(20, 15), validate(trackSchema), async (req, res) => {
+    await expireOverdueOrders(db);
     const code = String(req.params.code).toUpperCase();
-    const o = loadOrder(db, code);
+    const o = await loadOrder(db, code);
     if (!o || o.phone !== req.valid.phone) throw new HttpError(404, 'Pesanan tidak ditemukan.', 'not_found');
     if (o.payment_method === 'cod') {
       throw new HttpError(400, 'Pesanan COD tidak memerlukan konfirmasi pembayaran.', 'cod_no_confirm');
@@ -280,11 +284,14 @@ module.exports = (db, config) => {
     if (o.payment_status === 'paid') {
       return res.json({ message: 'Pembayaran sudah diverifikasi.', order: publicOrder(o) });
     }
-    db.prepare("UPDATE orders SET payment_status = 'awaiting_verification', updated_at = ? WHERE id = ?")
-      .run(new Date().toISOString(), o.id);
+    await db.run(
+      "UPDATE orders SET payment_status = 'awaiting_verification', updated_at = ? WHERE id = ?",
+      new Date().toISOString(),
+      o.id,
+    );
     res.json({
       message: 'Konfirmasi pembayaran diterima. Menunggu verifikasi admin.',
-      order: publicOrder(loadOrder(db, code)),
+      order: publicOrder(await loadOrder(db, code)),
     });
   });
 

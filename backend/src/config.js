@@ -5,6 +5,7 @@ const list = (v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
 module.exports = {
   env: process.env.NODE_ENV || 'development',
+  databaseUrl: (process.env.DATABASE_URL || '').trim(),
   redisUrl: process.env.REDIS_URL || '',
   gaMeasurementId: (process.env.GA_MEASUREMENT_ID || '').trim(),
   port: Number(process.env.PORT) || 3000,
