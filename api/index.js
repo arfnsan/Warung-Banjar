@@ -15,6 +15,11 @@ async function getApp() {
         env: process.env.NODE_ENV || "production",
         staticDir: path.resolve(__dirname, ".."),
       };
+      if (process.env.VERCEL && !runtimeConfig.databaseUrl) {
+        throw new Error(
+          "DATABASE_URL belum disetel di Environment Variables Vercel. Tambahkan link PostgreSQL Supabase (port 6543).",
+        );
+      }
       const db = await initDb(runtimeConfig);
       await seed(db);
 

@@ -1,16 +1,12 @@
 {
   "version": 2,
-  "installCommand": "npm --prefix backend install",
   "functions": {
     "api/index.js": {
       "includeFiles": "{index.html,login.html,admin.html,backend/src/**}"
     }
   },
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.js" },
-    { "source": "/", "destination": "/api/index.js" },
-    { "source": "/index.html", "destination": "/api/index.js" },
-    { "source": "/login.html", "destination": "/api/index.js" },
-    { "source": "/admin.html", "destination": "/api/index.js" }
+  "routes": [
+    { "src": "/(css|js|img|webfonts)/(.*)", "dest": "/$1/$2" },
+    { "src": "/(.*)", "dest": "/api/index.js" }
   ]
 }

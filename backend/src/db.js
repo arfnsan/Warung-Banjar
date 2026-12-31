@@ -1,4 +1,3 @@
-const Database = require("better-sqlite3");
 const { Pool, types } = require("pg");
 const fs = require("fs");
 const path = require("path");
@@ -390,6 +389,7 @@ function makePgApi(runner, isPgTx = false) {
 }
 
 function openDb(file) {
+  const Database = require("better-sqlite3");
   if (file !== ":memory:")
     fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);

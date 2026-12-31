@@ -16,8 +16,6 @@ const reservationRoutes = require("./routes/reservations");
 const engagementRoutes = require("./routes/engagement");
 const adminRoutes = require("./routes/admin");
 const { auth } = require("./auth");
-const { productCache } = require("./product-cache");
-const { createModels } = require("./models");
 
 /**
  * Bangun aplikasi Express. Dipisah dari server.js supaya mudah dites.
@@ -27,8 +25,12 @@ const { createModels } = require("./models");
 function createApp(db, config) {
   const app = express();
   app.locals.models =
-    !db.isPg && db.name && db.name !== ":memory:" ? createModels(db.name) : null;
-  app.locals.productCache = !db.isPg ? productCache(db, config.redisUrl) : null;
+    !db.isPg && db.name && db.name !== ":memory:"
+      ? require("./models").createModels(db.name)
+      : null;
+  app.locals.productCache = !db.isPg
+    ? require("./product-cache").productCache(db, config.redisUrl)
+    : null;
   app.disable("x-powered-by");
   app.set("trust proxy", 1); // di belakang Nginx/Cloudflare/Railway dsb, agar rate-limit membaca IP asli
 
