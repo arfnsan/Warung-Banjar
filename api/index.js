@@ -27,7 +27,9 @@ async function getApp() {
         "SELECT id FROM users WHERE username = 'ADMIN'",
       );
       if (!existingAdmin) {
-        const hash = await hashPassword(process.env.ADMIN_DEFAULT_PASSWORD || "admin12345");
+        const hash = await hashPassword(
+          process.env.ADMIN_DEFAULT_PASSWORD || "admin12345",
+        );
         await db.run(
           "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')",
           "ADMIN",
@@ -47,6 +49,20 @@ async function getApp() {
 }
 
 module.exports = async (req, res) => {
-  const app = await getApp();
-  return app(req, res);
+  try {
+    const app = await getApp();
+    return app(req, res);
+  } catch (err) {
+    console.error("[Warban Vercel Error]", err);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.end(
+        JSON.stringify({
+          error: "startup_error",
+          message: err && err.message ? err.message : String(err),
+        }),
+      );
+    }
+  }
 };
